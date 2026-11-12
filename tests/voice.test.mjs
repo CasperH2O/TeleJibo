@@ -28,6 +28,27 @@ test('voice: the best callable contact wins; a tie or an uncallable contact is n
     assert.equal(voice.match('an', contacts), null, 'two letters are not a name');
 });
 
+test('voice: a name that is not heard exactly still finds the contact it sounds like', () => {
+    const contacts = [{id: 1, name: 'Casper Hofstede', available: true}, {id: 2, name: 'Michael Brown', available: true},
+        {id: 3, name: 'Zoë', available: true}, {id: 4, name: 'Bob', available: true}, {id: 5, name: 'Katherine Smit', available: true},
+        {id: 6, name: 'Philip', available: true}];
+    const cases = {'kasper': 1, 'casper hofsteede': 1, 'kasper hofstede': 1, 'mikael': 2, 'micheal': 2, 'zoe': 3,
+        'catherine': 5, 'katerina': 5, 'filip': 6, 'phillip': 6};
+    for (const [said, id] of Object.entries(cases)) assert.equal(voice.match(said, contacts)?.contact.id, id, said);
+    assert.equal(voice.match('rob', contacts), null, 'short names must sound the same');
+    assert.equal(voice.match('dora', contacts), null);
+    assert.equal(voice.match('xy', contacts), null);
+    // An exact first name or a prefix still beats a name that only sounds close.
+    const close = [{id: 1, name: 'Anna Lee', available: true}, {id: 2, name: 'Hanna', available: true}];
+    assert.equal(voice.match('anna', close).contact.id, 1);
+    assert.equal(voice.fit('zoe', 'Zoë'), 3, 'accents do not matter');
+    assert.ok(voice.fit('kasper', 'Casper') > voice.fit('jasper', 'Casper'), 'sounding the same beats a letter off');
+    assert.ok(voice.fit('kasper', 'Casper') < 1);
+    // Two names equally close: not certain, so no guess is offered.
+    assert.equal(voice.match('jon', [{id: 1, name: 'John', available: true}, {id: 2, name: 'Jon', available: true}]).certain, true, 'the exact one wins');
+    assert.equal(voice.match('jonn', [{id: 1, name: 'John', available: true}, {id: 2, name: 'Jon', available: true}]).certain, false);
+});
+
 test('voice: yes and no in their spoken forms; a refusal wins', () => {
     for (const said of ['Yes', 'yeah, call', 'OK!', 'answer it', 'pick up']) assert.equal(voice.decision(said), 'yes', said);
     for (const said of ['no', 'Cancel.', 'never mind', "no, don't answer", 'decline', 'hang up']) assert.equal(voice.decision(said), 'no', said);

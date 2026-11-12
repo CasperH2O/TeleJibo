@@ -19,18 +19,56 @@ function callee(text) {
     if (!name || ['someone', 'somebody', 'a friend', 'me', 'on telegram', 'with telejibo', 'on telejibo', 'telejibo', 'telegram'].indexOf(name) >= 0) return '';
     return name.slice(0, 60);
 }
+// Accents off ("zoë" → "zoe"), where this Node can decompose them.
+function plain(text) {
+    try { return text.normalize('NFD').replace(/[̀-ͯ]/g, ''); } catch (_) { return text; }
+}
+// A rough sound of a name, so spellings that sound alike compare equal: "Casper" and
+// "Kasper", "John" and "Jon", "Michael" and "Mikael", "Philip" and "Filip", "Sara" and "Sarah".
+function sound(text) {
+    return plain(text).replace(/'/g, '').replace(/ph/g, 'f').replace(/th/g, 't').replace(/ck/g, 'k')
+        .replace(/c(?=[eiy])/g, 's').replace(/[cq]/g, 'k').replace(/x/g, 'ks').replace(/z/g, 's').replace(/y/g, 'i')
+        .replace(/([^aeiou ])h/g, '$1').replace(/h(?![aeiou])/g, '').replace(/(.)\1+/g, '$1');
+}
+// Letters to add, drop, change or swap with the next one to turn one text into the other
+// (optimal string alignment distance).
+function distance(a, b) {
+    var rows = [], i, j;
+    for (i = 0; i <= a.length; i++) { rows.push([i]); for (j = 1; j <= b.length; j++) rows[i].push(i ? 0 : j); }
+    for (i = 1; i <= a.length; i++) for (j = 1; j <= b.length; j++) {
+        var cost = a[i - 1] === b[j - 1] ? 0 : 1;
+        rows[i][j] = Math.min(rows[i - 1][j] + 1, rows[i][j - 1] + 1, rows[i - 1][j - 1] + cost);
+        if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) rows[i][j] = Math.min(rows[i][j], rows[i - 2][j - 2] + 1);
+    }
+    return rows[a.length][b.length];
+}
+// How close what was said sounds to a name or one of its words, for names that are not
+// heard exactly: 0.9 sounds the same, 0.6 one letter off, 0.3 two letters off (long names
+// only), 0 too far. Short names must sound the same: "Bob" and "Rob" are different people.
+function near(said, name) {
+    var a = sound(said);
+    if (a.replace(/ /g, '').length < 3) return 0;
+    var allowed = a.length >= 7 ? 2 : a.length >= 4 ? 1 : 0, best = allowed + 1;
+    [name].concat(name.indexOf(' ') > 0 ? name.split(' ') : []).forEach(function (part) {
+        best = Math.min(best, distance(a, sound(part)));
+    });
+    return best > allowed ? 0 : [0.9, 0.6, 0.3][best];
+}
 // How well a contact's name fits what was said: 3 the whole name, 2 one of its words
-// (a first name), 1 a word that starts with it, 0 no fit.
+// (a first name), 1 a word that starts with it, below 1 a name that sounds close (near),
+// 0 no fit.
 function fit(said, name) {
     var a = words(said), b = words(name);
     if (!a || !b) return 0;
-    if (a === b) return 3;
+    if (a === b || plain(a) === plain(b)) return 3;
     var parts = b.split(' ');
     if (parts.indexOf(a) >= 0 || b.indexOf(a + ' ') === 0) return 2;
-    return parts.some(function (part) { return part.indexOf(a) === 0 && a.length >= 3; }) ? 1 : 0;
+    if (parts.some(function (part) { return part.indexOf(a) === 0 && a.length >= 3; })) return 1;
+    return near(a, b);
 }
 // The best callable contact for the spoken name, or null. `certain` is false when another
-// contact fits equally well.
+// contact fits equally well. A close-sounding name is still only a guess: the confirm
+// screen asks before anything is dialled.
 function match(said, contacts) {
     var best = null, score = 0, tied = false;
     (contacts || []).forEach(function (contact) {

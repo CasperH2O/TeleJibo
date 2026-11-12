@@ -33,7 +33,9 @@ TeleJibo 0.2 needs BEam 3.1.9 or newer.
    - **Sign out** signs the robot out of Telegram.
 
 By voice (not yet tested on a robot): "Hey Jibo, video call Anna" finds the
-contact and asks **Video call?** before dialling; say yes or no, or tap. While
+contact and asks **Video call?** before dialling; say yes or no, or tap. A name
+that is heard slightly off ("Kasper" for Casper) still finds the closest
+contact, and you confirm it the same way. While
 a call rings you can say "answer" or "decline".
 
 With **Ring when closed** off, calls only come in while TeleJibo is open. With it
