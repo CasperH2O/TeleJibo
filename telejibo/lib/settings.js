@@ -9,8 +9,10 @@ var ORIENTATIONS = ['auto', 'landscape', 'portrait'];
 var DEFAULTS = {
     background: false,      // keep Telegram connected while the skill is closed, to ring for calls
     orientation: 'auto',    // call layout: follow the incoming video, or always one shape
-    diagnostics: false      // log load figures during calls (set by hand; there is no button)
+    diagnostics: false,     // log load figures during calls (set by hand; there is no button)
+    lookRaise: 4            // cm above the tracked head position that "Look at me" aims at (by hand, D38)
 };
+var LOOK_RAISE_LIMIT = 30;
 // The self view is no longer a setting: it shows in every call and a tap hides it for that
 // call. A `selfView` key in an older settings.json is ignored and dropped on the next save.
 
@@ -20,6 +22,7 @@ function clean(values) {
     Object.keys(DEFAULTS).forEach(function (key) {
         var value = given[key], fallback = DEFAULTS[key];
         if (key === 'orientation') out[key] = ORIENTATIONS.indexOf(value) >= 0 ? value : fallback;
+        else if (key === 'lookRaise') out[key] = typeof value === 'number' && Math.abs(value) <= LOOK_RAISE_LIMIT ? value : fallback;
         else out[key] = typeof value === 'boolean' ? value : fallback;
     });
     return out;

@@ -89,11 +89,15 @@ test('settings keep known choices, ignore the rest, and survive a damaged file',
     const settings = require('../telejibo/lib/settings.js'), dir = temp();
     assert.deepEqual(settings.read(dir), settings.DEFAULTS);
     assert.deepEqual(settings.write(dir, {background: true, orientation: 'portrait', extra: 1, selfView: 'yes'}),
-        {background: true, orientation: 'portrait', diagnostics: false});
+        {background: true, orientation: 'portrait', diagnostics: false, lookRaise: 4});
     assert.deepEqual(fs.readdirSync(dir), ['settings.json']);
     assert.equal(settings.read(dir).background, true);
     fs.writeFileSync(settings.file(dir), '{"orientation":"sideways","background":"x"');
     assert.deepEqual(settings.read(dir), settings.DEFAULTS);
+    // The look height is a number of centimetres within reach; anything else falls back.
+    assert.equal(settings.clean({lookRaise: -6}).lookRaise, -6);
+    assert.equal(settings.clean({lookRaise: 31}).lookRaise, 4);
+    assert.equal(settings.clean({lookRaise: '8'}).lookRaise, 4);
     assert.deepEqual(['auto', 'landscape', 'portrait'].map(settings.nextOrientation), ['landscape', 'portrait', 'auto']);
     fs.rmSync(dir, {recursive: true});
 });

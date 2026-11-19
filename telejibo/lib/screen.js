@@ -156,7 +156,8 @@ module.exports = function createScreen(jibo, BeSkill, controller, qrFactory) {
                     if (this.preparing) this.releasePreparation();
                     this.canceling = false;
                     this.call = null; this.callStarted = 0; this.disposeVideo();
-                    if (this.tracking) { this.tracking = false; controller.setTracking(false); }
+                    // Always, not only when the button shows on: a stale answer may have turned it off.
+                    this.tracking = false; controller.setTracking(false);
                 }
             } else if (value.event === 'error') {
                 this.diagnostics.error('helper: ' + (value.code || value.message || 'request failed'));
@@ -236,9 +237,12 @@ module.exports = function createScreen(jibo, BeSkill, controller, qrFactory) {
         // Head tracking on or off for this call; if Jibo cannot start it the button falls back and says so.
         look(wanted, why) {
             var self = this, call = this.call && this.call.call_id;
+            var request = this.lookRequest = (this.lookRequest || 0) + 1;
             this.diagnostics.info('call: tracking', why, '->', wanted ? 'on' : 'off');
             this.tracking = wanted; this.render();
             controller.setTracking(wanted).then(function (on) {
+                // A later tap has decided since; a start it cancelled answers false and must not count.
+                if (request !== self.lookRequest) return;
                 if (!wanted || on || !self.call || self.call.call_id !== call) return;
                 self.tracking = false; self.message = T.trackingUnavailable; self.render();
             });

@@ -26,6 +26,9 @@ TeleJibo 0.2 needs BEam 3.1.9 or newer.
    follows the caller's video, **Landscape** and **Portrait** keep one layout.
    Camera and head tracking start on when the call connects. A small picture
    of your own camera sits in a corner; tap it to hide it for that call.
+   **Look at me** aims at about eye height. If Jibo looks too high or too low
+   for you, add `"lookRaise": 2` (centimetres above the tracked head; default 4,
+   negative is lower) to `settings.json` (see Privacy) and restart TeleJibo.
 5. **Settings** (top right):
    - **Ring when closed** (off by default): keep Telegram connected while
      TeleJibo is closed, so an incoming call opens TeleJibo and rings.

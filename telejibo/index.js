@@ -7,6 +7,7 @@
 var path = require('path');
 var jibo = require('jibo'), BeSkill = require('@be/be-framework').BeSkill;
 var Supervisor = require('./lib/helper'), RobotMedia = require('./lib/media'), credentials = require('./lib/credentials');
+var Follow = require('./lib/follow');
 var paths = require('./lib/paths'), layout = require('./lib/layout'), createScreen = require('./lib/screen');
 var createLog = require('./lib/log'), log = createLog(), settings = require('./lib/settings'), sessions = require('./lib/session');
 
@@ -15,26 +16,31 @@ var session = null, listener = null, skill = null, media = null, mediaStarting =
 var unhook = [];
 function helper() { return session && session.supervisor; }
 
-// Jibo's own head tracking. The attention service keeps a stack where the newest mode wins;
-// the face pushes OFF for a handled tap, so ours goes after the tap.
+// "Look at me": TeleJibo aims the head itself, over Jibo's ENGAGED attention (lib/follow.js,
+// D38). The face pushes OFF for a handled tap, so ours goes after the tap.
 function setTracking(enabled) {
-    var expression = jibo.expression;
     if (!enabled) {
         var held = tracking; tracking = null;
         if (!held) return Promise.resolve(false);
-        return held.then(function (handle) { return handle.release(); }).catch(function () {}).then(function () { return false; });
+        return held.follow.stop().catch(function () {}).then(function () { return false; });
     }
-    if (tracking) return tracking.then(function () { return true; }, function () { return false; });
-    if (!expression || typeof expression.pushAttentionMode !== 'function') {
+    if (tracking) return tracking.ready;
+    if (!Follow.available(jibo)) {
         log.warn('tracking: jibo.expression.pushAttentionMode is not available here');
         return Promise.resolve(false);
     }
-    var mode = expression.AttentionMode && expression.AttentionMode.ENGAGED || 'ENGAGED';
-    var pushed = tracking = new Promise(function (resolve) { setTimeout(resolve, 0); }).then(function () { return expression.pushAttentionMode(mode); });
-    return pushed.then(function () { log.info('tracking: head tracking is on'); return true; }, function (error) {
+    var current = tracking = {follow: new Follow(jibo, {log: log, raise: controller.settings.lookRaise / 100})};
+    current.ready = new Promise(function (resolve) { setTimeout(resolve, 0); }).then(function () {
+        return tracking === current ? current.follow.start() : false;
+    }).then(function (on) {
+        if (on) log.info('tracking: head tracking is on');
+        return on;
+    }, function (error) {
         log.warn('tracking: pushAttentionMode failed:', error && (error.code || error.message) || error);
-        if (tracking === pushed) tracking = null; return false;
+        if (tracking === current) tracking = null;
+        return false;
     });
+    return current.ready;
 }
 // Camera, microphone and speaker are held only for a call; Jibo's own listening needs
 // the microphone the rest of the time.

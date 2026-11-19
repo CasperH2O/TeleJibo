@@ -22,7 +22,7 @@ function fixture() {
         remove(alias) { ++tones.find(t => t.alias === alias).removed; }
     }};
     const saved = [];
-    const controller = {microphoneEnabled: false, releases: 0, settings: {background: false, orientation: 'auto', diagnostics: false},
+    const controller = {microphoneEnabled: false, releases: 0, settings: {background: false, orientation: 'auto', diagnostics: false, lookRaise: 4},
         setSetting(name, value) { saved.push([name, value]); this.settings = {...this.settings, [name]: value}; },
         setSelfView(on) { saved.push(['selfView', on]); },
         prepareMedia: () => ready.promise,
@@ -302,4 +302,21 @@ test('the SDK edge border is off over a call and back on for the other screens',
         assert.equal(f.jibo.face.views.borderVisible, true);
         f.screen.disposeVideo(); f.screen.halt();
     } finally { global.PIXI = before; }
+});
+
+test('a start cancelled by quick off and on taps does not turn the button off, and the call end always stops tracking', async () => {
+    const f = fixture(), answers = [], calls = [];
+    f.controller.setTracking = (on) => { calls.push(on); const d = deferred(); answers.push(d); return d.promise; };
+    f.screen.event({event: 'call', call_id: 21, name: 'Alex', state: 'callStateReady'});
+    f.screen.look(false, 'button');
+    f.screen.look(true, 'button');
+    answers[0].resolve(false);           // the first start, cancelled by the off tap
+    answers[1].resolve(false); answers[2].resolve(true);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(f.screen.tracking, true);
+    assert.equal(f.screen.message, '');
+    f.screen.tracking = false;           // even when the button shows off, the end still stops it
+    f.screen.event({event: 'call', call_id: 21, name: 'Alex', state: 'callStateDiscarded'});
+    assert.deepEqual(calls, [true, false, true, false]);
+    f.screen.halt();
 });
