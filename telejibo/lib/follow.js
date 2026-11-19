@@ -2,13 +2,17 @@
 'use strict';
 // "Look at me" during a call. Jibo's attention service aims every tracked face at the top of
 // its tracking box, which lands on the hair (D38). So TeleJibo aims the head itself: ENGAGED
-// stays underneath, OFF goes on top while a person is tracked, and at most once a second the
-// head is pointed at that person's tracked position, raised to about eye height. With nobody
+// stays underneath, OFF goes on top while a person is tracked, and the head is pointed at that
+// person's tracked position, raised to about eye height, one look at a time (D38, D41). With nobody
 // tracked for a few seconds the OFF push is released, so ENGAGED turns Jibo towards voices
 // until someone is tracked again.
 // Runs on the robot's Node 6: ES2015 only.
 
-var TICK = 1000;          // ms between looks: at most one acquire a second
+// A look is an eased motion of about a second; a new one starts only after it ends. A look also
+// needs the person off by more than STILL on CONFIRM checks in a row, so tracking noise and
+// positions read while the head settles after a look do not move it (D41).
+var TICK = 250;           // ms between checks of where the person is
+var CONFIRM = 2;          // checks in a row off target before a look
 var LOST_AFTER = 3000;    // ms without a tracked person before ENGAGED takes over again
 var LOOK_LIMIT = 5000;    // ms a single look may take before it is cancelled
 var STILL = 0.035;        // rad (about 2 degrees): closer than this, the head stays put
@@ -46,7 +50,7 @@ class Follow {
         this.generation = 0; this.started = null; this.engaged = null; this.off = null; this.timer = null;
         // lookPending: the acquireTarget request until its look ends; lookHandle: its handle, once known.
         this.lookPending = null; this.lookHandle = null; this.lookSince = 0; this.lastSeen = 0;
-        this.looks = 0; this.lookFailed = false; this.offFailed = false; this.tickFailed = false;
+        this.looks = 0; this.offTarget = 0; this.lookFailed = false; this.offFailed = false; this.tickFailed = false;
     }
     static available(jibo) { var e = jibo && jibo.expression; return !!(e && typeof e.pushAttentionMode === 'function'); }
     // Without these only Jibo's own ENGAGED tracking is left (the simulator, older systems).
@@ -143,9 +147,11 @@ class Follow {
         return best;
     }
     aim(position) {
-        if (this.lookPending) return;
+        if (this.lookPending) { this.offTarget = 0; return; }
         var target = {x: position.x, y: position.y, z: position.z + this.raise}, head = this.head();
-        if (head && angle(head.direction, minus(target, head.position)) < STILL) return;
+        if (head && angle(head.direction, minus(target, head.position)) < STILL) { this.offTarget = 0; return; }
+        if (++this.offTarget < CONFIRM) return;
+        this.offTarget = 0;
         var self = this, expression = this.jibo.expression;
         var pending = this.lookPending = Promise.resolve().then(function () { return expression.acquireTarget({position: target}); });
         this.lookSince = this.now(); this.looks++;
@@ -163,5 +169,5 @@ class Follow {
         });
     }
 }
-Follow.TICK = TICK; Follow.LOST_AFTER = LOST_AFTER; Follow.LOOK_LIMIT = LOOK_LIMIT; Follow.STILL = STILL;
+Follow.TICK = TICK; Follow.CONFIRM = CONFIRM; Follow.LOST_AFTER = LOST_AFTER; Follow.LOOK_LIMIT = LOOK_LIMIT; Follow.STILL = STILL;
 module.exports = Follow;
