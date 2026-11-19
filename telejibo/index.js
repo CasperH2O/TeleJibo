@@ -124,6 +124,12 @@ function bindKeyboard(screen) {
 }
 
 // The robot's own load average (Linux); absent elsewhere.
+// Microphone gaps reach the caller as crackle, so each change in the helper's counts is worth
+// one log line (D37). The counts start at zero for each call; `previous` is the last total.
+function microphoneGaps(stats, previous) {
+    var underruns = stats.microphone_underruns || 0, dropped = stats.microphone_dropped_frames || 0, count = underruns + dropped;
+    return {count: count, line: count && count !== previous ? 'helper microphone: ' + underruns + ' underruns, ' + dropped + ' frames dropped this call' : null};
+}
 function loadAverage() {
     try { return require('fs').readFileSync('/proc/loadavg', 'utf8').split(' ').slice(0, 3).join(' '); } catch (_) { return 'unknown'; }
 }
@@ -157,12 +163,17 @@ var controller = {
         session = sessions.get();
         try { controller.settings = session.load(); }
         catch (error) { log.error('data folder unavailable:', error && (error.code || error.message)); screen.state = 'setup'; screen.render(); return; }
-        var statsNoted = 0, mine = listener = {
+        var statsNoted = 0, micGaps = 0, mine = listener = {
             screen: true,
             status: function (value) {
                 // What the helper says about the call: states, errors, and how much video moves.
                 if (value.event === 'call') log.info('helper call', value.state || '');
                 if (value.event === 'error') log.error('helper error', value.code || value.message || '');
+                if (value.event === 'media_stats') {
+                    var gaps = microphoneGaps(value, micGaps);
+                    micGaps = gaps.count;
+                    if (gaps.line) log.info(gaps.line);
+                }
                 if (value.event === 'media_stats' && Date.now() - statsNoted > 5000) {
                     statsNoted = Date.now();
                     log.debug('helper media_stats: video in', value.decoded_video_frames, 'frames', value.decoded_width + 'x' + value.decoded_height,
@@ -214,3 +225,4 @@ var qr = require('./vendor/qrcode');
 var TeleJibo = createScreen(jibo, BeSkill, controller, qr);
 module.exports = TeleJibo;
 module.exports.controller = controller;
+module.exports.microphoneGaps = microphoneGaps;

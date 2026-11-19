@@ -140,17 +140,22 @@ struct Tone : tgcalls::FakeAudioDeviceModule::Recorder {
     }
 };
 struct Microphone : tgcalls::FakeAudioDeviceModule::Recorder {
-    // At most 40 ms of queued microphone audio; older frames are dropped.
-    jibo_media::Reader input{jibo_media::microphone, jibo_media::audioBytes, 4};
+    // Plays once 60 ms waits; more than 250 ms waiting is trimmed back to 60 ms at once,
+    // more than 100 ms for a second loses one frame (D37).
+    jibo_media::AudioReader input{jibo_media::microphone, jibo_media::audioBytes, 6, 25};
+    jibo_media::FrameClock clock;
     std::array<int16_t, 960> samples{};
     tgcalls::AudioFrame Record() override {
         if (!input.frame(reinterpret_cast<uint8_t*>(samples.data()))) samples.fill(0);
         return {samples.data(), 480, sizeof(int16_t), 2, 48000, 0, 0};
     }
+    int32_t WaitForUs() override { return clock.wait(); }
 };
 struct AudioSink : tgcalls::FakeAudioDeviceModule::Renderer {
     std::atomic<unsigned> nonzero{0};
     std::unique_ptr<jibo_media::Writer> output;
+    jibo_media::FrameClock clock;
+    int32_t WaitForUs() override { return clock.wait(); }
     explicit AudioSink(bool pipes) { if (pipes) output = std::make_unique<jibo_media::Writer>(jibo_media::speaker, 38400); }
     bool Render(const tgcalls::AudioFrame &frame) override {
         // Render's count is total interleaved samples, not samples per channel.
@@ -304,7 +309,10 @@ public:
             {"decoded_width", sink ? sink->width.load() : 0}, {"decoded_height", sink ? sink->height.load() : 0},
             {"nonzero_audio_frames", audio ? double(audio->nonzero.load()) : 0},
             // A failed device pipe stays failed for the call; drops are a stalled reader.
-            {"microphone_pipe_failed", microphone && microphone->input.failed},
+            {"microphone_pipe_failed", microphone && microphone->input.failed()},
+            // Underruns: the microphone ran dry and came back after a 60 ms wait; dropped: frames trimmed.
+            {"microphone_underruns", microphone ? double(microphone->input.underruns.load()) : 0},
+            {"microphone_dropped_frames", microphone ? double(microphone->input.dropped.load()) : 0},
             {"speaker_pipe_failed", audio && audio->output && audio->output->failed},
             {"video_pipe_failed", sink && sink->output && sink->output->failed},
             {"dropped_speaker_frames", audio && audio->output ? double(audio->output->dropped.load()) : 0},

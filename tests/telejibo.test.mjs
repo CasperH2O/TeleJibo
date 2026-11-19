@@ -500,6 +500,18 @@ function openController() {
     return Object.assign(loaded, {screen, supervisor: loaded.supervisors[0]});
 }
 
+test('controller: microphone gaps are logged once per change, never for none, and per call', () => {
+    loadController();   // index.js loads only with the SDK stand-ins
+    const gaps = require('../telejibo/index.js').microphoneGaps;
+    assert.deepEqual(gaps({}, 0), {count: 0, line: null});
+    assert.deepEqual(gaps({microphone_underruns: 1, microphone_dropped_frames: 3}, 0),
+        {count: 4, line: 'helper microphone: 1 underruns, 3 frames dropped this call'});
+    assert.equal(gaps({microphone_underruns: 1, microphone_dropped_frames: 3}, 4).line, null);
+    // A new call starts again at zero: nothing to say, and the next gap is reported.
+    assert.deepEqual(gaps({microphone_underruns: 0}, 4), {count: 0, line: null});
+    assert.equal(gaps({microphone_underruns: 1}, 0).line, 'helper microphone: 1 underruns, 0 frames dropped this call');
+});
+
 test('controller: an override key is copied into the private api.json', () => {
     const {supervisor} = openController();
     assert.equal(path.basename(supervisor.options.apiFile), 'api.json');

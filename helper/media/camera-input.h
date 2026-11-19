@@ -7,7 +7,7 @@
 // All integers are little-endian. A WebM stream is the records of one serial, index 0
 // upward with none missing; a new serial is a new stream, which starts with a keyframe.
 // Its VP8 frames wait in EncodedQueue for the call's encoder, which sends them unchanged.
-// Measured on a robot (2026-11-11): 1280x720, about 29 frames a second, about 2.9 Mbit/s,
+// Measured on a robot: 1280x720, about 29 frames a second, about 2.9 Mbit/s,
 // a keyframe every 60 frames (about two seconds).
 #pragma once
 #include "pipe-media.h"

@@ -8,9 +8,7 @@
 var EventEmitter = require('events');
 
 var RATE = 48000, BLOCK = 2048;
-// At most 100 ms waits in the helper's pipe; beyond that whole blocks are dropped.
-var QUEUE_LIMIT = 38400;
-function queued(stream) { return typeof stream.writableLength === 'number' ? stream.writableLength : stream._writableState && stream._writableState.length || 0; }
+var pipeQueue = require('./pipe-queue'), queued = pipeQueue.queued, QUEUE_LIMIT = pipeQueue.AUDIO_LIMIT;
 
 // Mono float samples at `rate` to interleaved S16LE stereo at 48 kHz. `state` carries the
 // read position and the last sample across blocks, so block edges make no click.

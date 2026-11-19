@@ -1,15 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 'use strict';
-// Robot devices for a call: the live microphone, MediaOut playback,
+// Robot devices for a call: the live microphone (arecord on the robot, the page in the
+// simulator), MediaOut playback,
 // and the camera (its live stream, or preview photos decoded to I420). Media flows over the helper's
 // private pipes (fd 3 microphone in, 4 audio out, 5 camera in, 6 video out; HELPER.md).
 var events = require('events'), childProcess = require('child_process');
-var createLog = require('./log'), PhotoCamera = require('./photo-camera'), PageMicrophone = require('./microphone'), CallCamera = require('./camera'), SelfView = require('./self-view');
+var createLog = require('./log'), PhotoCamera = require('./photo-camera'), PageMicrophone = require('./microphone'), ProcessMicrophone = require('./process-microphone'), CallCamera = require('./camera'), SelfView = require('./self-view');
 var CAMERA_FRAME = 12 + 320 * 240 * 3 / 2;
 // Why a device fails is only knowable from these lines (the screen shows one message for
 // every cause), so each stage of opening the devices says what it is doing and how long it took.
 function why(error) { return error ? (error.code ? error.code + ': ' : '') + (error.message || String(error)) : 'unknown'; }
-function queued(stream) { return typeof stream.writableLength === 'number' ? stream.writableLength : stream._writableState && stream._writableState.length || 0; }
+var pipeQueue = require('./pipe-queue'), queued = pipeQueue.queued;
 
 var toI420 = require('./pixels');
 // Camera input frame: `JICF`, little-endian uint32 width and height, then I420 (HELPER.md).
@@ -115,14 +116,15 @@ class RobotMedia extends events.EventEmitter {
             var name = entry[0], child = entry[1], said = '';
             note(name + ' pipeline started (pid ' + child.pid + ')');
             child.on('error',function (error) { if (!self.closed) self.fail(name + ' pipeline error: ' + why(error)); });
-            child.on('exit',function (code, signal) {
+            // 'close' comes after stderr is read to the end, so the reason is in `said`.
+            child.on('close',function (code, signal) {
                 if (!self.closed) self.fail(name + ' pipeline exited (code ' + code + ', signal ' + signal + ')' + (said ? ', it said: ' + said.trim().slice(-300) : ''));
             });
-            child.stderr.on('data',function (bytes) { if (said.length < 600) said += String(bytes); });
+            child.stderr.on('data',function (bytes) { said = (said + String(bytes)).slice(-600); });
         });
         listen(helper.stdio[4], 'data', function (bytes) {
             // A stalled speaker drops decoded audio; device loss is reported by exit.
-            if (!self.closed && queued(speaker.stdin) < 38400) speaker.stdin.write(bytes);
+            if (!self.closed && queued(speaker.stdin) < pipeQueue.AUDIO_LIMIT) speaker.stdin.write(bytes);
         });
         var Photo = this.options.camera || PhotoCamera;
         this.cameraSource = new CallCamera(this.jibo, {destination: helper.stdio[5], log: this.log, stream: this.options.cameraStream,
@@ -144,7 +146,7 @@ class RobotMedia extends events.EventEmitter {
         // One device at a time: a successful request is not a decoded frame.
         var microphoneReady = capture ? within('microphone', function (done) {
             try {
-                var Microphone = self.options.microphone || PageMicrophone;
+                var Microphone = self.options.microphone || (ProcessMicrophone.available() ? ProcessMicrophone : PageMicrophone);
                 // Audio leaves Jibo only while a call is up.
                 self.microphoneSource = new Microphone(self.jibo, {log: self.log, active: function () { return !self.closed && self.callActive; }});
                 self.microphoneSource.on('failure', function (error) { if (!self.closed) self.fail('microphone: ' + why(error)); });

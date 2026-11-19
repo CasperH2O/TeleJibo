@@ -35,23 +35,10 @@ inline void nonblocking(int fd) {
 class Reader {
     int fd;
     std::vector<uint8_t> pending;
-    size_t filled = 0, backlog;
-    // Discards whole frames so at most `backlog` frames wait behind the next one.
-    void catchUp() {
-        int available = 0;
-        if (ioctl(fd, FIONREAD, &available) != 0 || size_t(available) / pending.size() <= backlog + 1) return;
-        size_t excess = (size_t(available) / pending.size() - backlog - 1) * pending.size();
-        std::array<uint8_t, 4096> scratch;
-        while (excess) {
-            auto n = read(fd, scratch.data(), std::min(excess, scratch.size()));
-            if (n > 0) excess -= size_t(n);
-            else if (!(n < 0 && errno == EINTR)) return;
-        }
-    }
+    size_t filled = 0;
 public:
     std::atomic<bool> failed{false};
-    Reader(int descriptor, size_t bytes, size_t maximumBacklog = SIZE_MAX / 2)
-        : fd(descriptor), pending(bytes), backlog(maximumBacklog) { nonblocking(fd); drain(); }
+    Reader(int descriptor, size_t bytes) : fd(descriptor), pending(bytes) { nonblocking(fd); drain(); }
     // A new call must never receive samples captured before it started.
     void drain() {
         std::array<uint8_t, 4096> scratch;
@@ -64,14 +51,35 @@ public:
         }
         filled = 0;
     }
-    bool frame(uint8_t *out) {
-        if (filled == 0) catchUp();
+    // Whole frames ready now, counting a partly read one.
+    size_t waiting() {
+        int available = 0;
+        if (ioctl(fd, FIONREAD, &available) != 0 || available < 0) available = 0;
+        return (filled + size_t(available)) / pending.size();
+    }
+    // Throws away the oldest `count` whole frames (a partly read frame is the first of them).
+    void discard(size_t count) {
+        if (!count) return;
+        size_t excess = count * pending.size() - filled; filled = 0;
+        std::array<uint8_t, 4096> scratch;
+        while (excess) {
+            auto n = read(fd, scratch.data(), std::min(excess, scratch.size()));
+            if (n > 0) excess -= size_t(n);
+            else if (!(n < 0 && errno == EINTR)) return;
+        }
+    }
+    // Reads what it can of the next frame without delivering it, so a closed pipe is noticed.
+    void peek() {
         while (filled < pending.size()) {
             auto n = read(fd, pending.data() + filled, pending.size() - filled);
             if (n > 0) filled += size_t(n);
             else if (n < 0 && errno == EINTR) continue;
-            else { if (n == 0 || (errno != EAGAIN && errno != EWOULDBLOCK)) failed = true; return false; }
+            else { if (n == 0 || (errno != EAGAIN && errno != EWOULDBLOCK)) failed = true; return; }
         }
+    }
+    bool frame(uint8_t *out) {
+        peek();
+        if (filled < pending.size()) return false;
         std::copy(pending.begin(), pending.end(), out); filled = 0; return true;
     }
 };
@@ -137,6 +145,53 @@ public:
             buffer.erase(buffer.begin(), buffer.begin() + std::ptrdiff_t(cameraHeaderBytes + payload));
             found = true;
         }
+    }
+};
+
+// Microphone input with a small jitter buffer (D37). Input arrives in uneven bursts, so
+// playing starts only once `start` frames wait; running dry means a new wait, not a
+// 10 ms hole every other frame. An underrun is counted when audio comes back, so the
+// end of the sender's audio (a hang-up) is not one. Above `limit` it trims back to
+// `start` at once; more than `start + slack` waiting for `patience` frames in a row
+// drops one frame, so the delay a stall left behind drains away slowly.
+class AudioReader {
+    Reader input;
+    size_t start, limit, slack, patience, above = 0;
+    bool playing = false, dry = false;
+public:
+    std::atomic<unsigned> underruns{0}, dropped{0};
+    AudioReader(int descriptor, size_t bytes, size_t startFrames, size_t limitFrames, size_t slackFrames = 4, size_t patienceFrames = 100)
+        : input(descriptor, bytes), start(std::max<size_t>(startFrames, 1)), limit(std::max(limitFrames, startFrames + 1)),
+          slack(slackFrames), patience(std::max<size_t>(patienceFrames, 1)) {}
+    bool failed() const { return input.failed; }
+    bool frame(uint8_t *out) {
+        auto waiting = input.waiting();
+        if (!playing) {
+            if (waiting < start) { input.peek(); return false; }
+            playing = true;
+            if (dry) { dry = false; ++underruns; }
+        }
+        if (waiting > limit) { input.discard(waiting - start); dropped += unsigned(waiting - start); above = 0; }
+        else if (waiting > start + slack) { if (++above >= patience) { input.discard(1); ++dropped; above = 0; } }
+        else above = 0;
+        if (input.frame(out)) return true;
+        playing = false; dry = true; above = 0; return false;
+    }
+};
+
+// A steady 10 ms frame clock. The audio device thread sleeps for what this returns after
+// each frame; a flat 10 ms sleep runs slow by the frame's own work and drifts behind the
+// microphone, which then has to drop audio (D37). It does not follow the sender's own
+// clock; the jitter buffer absorbs that small difference. After a stall it starts a new schedule
+// rather than rushing to catch up.
+class FrameClock {
+    std::chrono::steady_clock::time_point next{};
+public:
+    int32_t wait(std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now()) {
+        using namespace std::chrono;
+        if (next == steady_clock::time_point{} || now - next > milliseconds(100)) next = now;
+        next += milliseconds(10);
+        return int32_t(std::max<int64_t>(0, duration_cast<microseconds>(next - now).count()));
     }
 };
 

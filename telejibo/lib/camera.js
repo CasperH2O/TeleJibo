@@ -12,7 +12,7 @@ var PIECE = 262144;            // bytes per record; the helper accepts up to 1 M
 var QUEUE_LIMIT = 1048576;     // about three seconds waiting in the helper's pipe: start over
 var RESTART_GAP = 2000;        // ms between streams; each one costs the far side a short freeze
 var serial = 0;
-function queued(stream) { return typeof stream.writableLength === 'number' ? stream.writableLength : stream._writableState && stream._writableState.length || 0; }
+var queued = require('./pipe-queue').queued;
 function why(error) { return error ? (error.code ? error.code + ': ' : '') + (error.message || String(error)) : 'unknown'; }
 
 // `JIWM`, then little-endian uint32 payload length, stream serial and piece index.

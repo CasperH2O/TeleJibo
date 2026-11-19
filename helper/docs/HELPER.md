@@ -63,10 +63,16 @@ used and the header lets the helper find the next whole record after a partial o
 Calls stay refused until the app sends `{"method":"media.ready","enabled":true}`,
 which it does only after its microphone has delivered audio and the camera is
 known to be there. The camera starts off for every call. Stale input is discarded
-when a call starts or the camera is switched on, queued microphone audio is capped
-at about 40 ms, and output queues are bounded and drop rather than block.
+when a call starts or the camera is switched on, and output queues are bounded and
+drop rather than block. Microphone input is a small jitter buffer: it starts playing
+once 60 ms waits; running dry means a new 60 ms wait, counted as an underrun when
+audio comes back (the end of a call is not one). More than 250 ms waiting is trimmed
+back to 60 ms at once, and more than 100 ms for a second in a row loses one frame, so
+delay left by a stall drains away. Microphone and speaker frames follow a steady 10 ms
+clock that does not fall behind by each frame's own work.
 
-`media_stats` (every five seconds during a call) reports what is received and,
+`media_stats` (every five seconds during a call) reports what is received,
+`microphone_underruns` and `microphone_dropped_frames` for the call so far, and,
 for the camera, `camera_mode` (`stream` or `frames`), `camera_sent_frames`,
 `camera_waiting_frames`, `camera_restarts`, `camera_overflows`, the stream's size
 and `camera_target_bps` (what the call would like to use; the stream is fixed).
