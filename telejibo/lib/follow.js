@@ -23,6 +23,11 @@ function angle(a, b) {
     if (!la || !lb) return Math.PI;
     return Math.acos(Math.max(-1, Math.min(1, (a.x * b.x + a.y * b.y + a.z * b.z) / (la * lb))));
 }
+// The page's timers throw "Illegal invocation" when called as methods of another object.
+var PAGE_TIMERS = {
+    setInterval: function (fn, ms) { return setInterval(fn, ms); },
+    clearInterval: function (id) { clearInterval(id); }
+};
 function settle(held) {
     return held ? held.then(function (handle) { return handle && handle.release(); }).catch(function () {}) : Promise.resolve();
 }
@@ -36,8 +41,8 @@ class Follow {
         options = options || {};
         this.jibo = jibo; this.log = options.log || {info: function () {}, warn: function () {}};
         this.raise = isFinite(options.raise) ? +options.raise : 0;
-        this.timers = options.timers || {setInterval: setInterval, clearInterval: clearInterval};
-        this.now = options.now || Date.now;
+        this.timers = options.timers || PAGE_TIMERS;
+        this.now = options.now || function () { return Date.now(); };
         this.generation = 0; this.started = null; this.engaged = null; this.off = null; this.timer = null;
         // lookPending: the acquireTarget request until its look ends; lookHandle: its handle, once known.
         this.lookPending = null; this.lookHandle = null; this.lookSince = 0; this.lastSeen = 0;
@@ -52,7 +57,8 @@ class Follow {
     modes() { var m = this.jibo.expression.AttentionMode || {}; return {engaged: m.ENGAGED || 'ENGAGED', off: m.OFF || 'OFF'}; }
     push(mode) { var e = this.jibo.expression; return Promise.resolve().then(function () { return e.pushAttentionMode(mode); }); }
 
-    // Resolves true once ENGAGED is pushed; rejects when Jibo refuses it.
+    // Resolves true once ENGAGED is pushed and the loop runs, false if stopped meanwhile;
+    // rejects otherwise, with nothing left pushed.
     start() {
         if (this.started) return this.started;
         var self = this, generation = ++this.generation;
@@ -64,8 +70,8 @@ class Follow {
             self.timer = self.timers.setInterval(function () { self.tick(); }, TICK);
             self.tick();
             return true;
-        }, function (error) {
-            if (generation === self.generation) { self.engaged = null; self.started = null; }
+        }).catch(function (error) {
+            if (generation === self.generation) self.stop();
             throw error;
         });
         return this.started;
@@ -108,8 +114,9 @@ class Follow {
     // If Jibo refuses OFF, ENGAGED would pull against the looks: log once and try again next tick.
     pushOff() {
         var self = this, pushed = this.off = this.push(this.modes().off);
-        this.log.info('tracking: following the person in view');
-        pushed.catch(function (error) {
+        pushed.then(function () {
+            if (self.off === pushed) self.log.info('tracking: following the person in view');
+        }, function (error) {
             if (self.off !== pushed) return;
             self.off = null;
             if (!self.offFailed) { self.offFailed = true; self.log.warn('tracking: attention OFF refused:', error && (error.code || error.message) || error); }

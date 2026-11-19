@@ -163,6 +163,7 @@ test('a refused OFF push is logged once and tried again on the next tick', async
     await r.advance(Follow.TICK);
     assert.deepEqual(r.modes(), ['ENGAGED', 'OFF']);
     assert.equal(r.log.filter(l => l.startsWith('WARN')).length, 1);
+    assert.equal(r.log.filter(l => l === 'tracking: following the person in view').length, 1, 'only an accepted OFF is logged');
     await r.follow.stop();
     assert.deepEqual(r.modes(), []);
 });
@@ -177,4 +178,38 @@ test('odd LPS data never throws out of the timer; it is logged once', async () =
     await r.advance(Follow.TICK);
     assert.equal(r.log.filter(l => l.startsWith('WARN tracking: skipped')).length, 1);
     await r.follow.stop();
+});
+
+test('the default timers work with page timers that refuse a borrowed this, as on the robot', async () => {
+    const real = {setInterval: globalThis.setInterval, clearInterval: globalThis.clearInterval};
+    const started = [], cleared = [];
+    // Like Chromium: calling the timer as a method of another object is an "Illegal invocation".
+    globalThis.setInterval = function (fn, ms) {
+        if (this !== undefined && this !== globalThis) throw new TypeError('Illegal invocation');
+        started.push(ms); return 99;
+    };
+    globalThis.clearInterval = function (id) {
+        if (this !== undefined && this !== globalThis) throw new TypeError('Illegal invocation');
+        cleared.push(id);
+    };
+    try {
+        const r = robot();
+        const follow = new Follow(r.jibo, {raise: 0.04});
+        assert.equal(await follow.start(), true);
+        assert.deepEqual(started, [Follow.TICK]);
+        await follow.stop();
+        assert.deepEqual(cleared, [99]);
+        assert.deepEqual(r.modes(), []);
+    } finally {
+        Object.assign(globalThis, real);
+    }
+});
+
+test('a start that fails after ENGAGED is pushed releases it again', async () => {
+    const r = robot();
+    const follow = new Follow(r.jibo, {timers: {setInterval() { throw new TypeError('Illegal invocation'); }, clearInterval() {}}});
+    await assert.rejects(follow.start(), /Illegal invocation/);
+    await settle();
+    assert.deepEqual(r.modes(), []);
+    assert.equal(await follow.stop(), undefined);
 });

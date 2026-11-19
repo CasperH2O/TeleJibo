@@ -36,7 +36,7 @@ function setTracking(enabled) {
         if (on) log.info('tracking: head tracking is on');
         return on;
     }, function (error) {
-        log.warn('tracking: pushAttentionMode failed:', error && (error.code || error.message) || error);
+        log.warn('tracking: could not start:', error && (error.code || error.message) || error);
         if (tracking === current) tracking = null;
         return false;
     });
