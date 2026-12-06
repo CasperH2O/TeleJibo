@@ -321,6 +321,27 @@ test('a start cancelled by quick off and on taps does not turn the button off, a
     f.screen.halt();
 });
 
+test('a skill that thinks a call is running still lets BEam take its own exit', () => {
+    const f = fixture(), exits = [], seen = [];
+    f.screen.exit = options => { seen.push(f.screen.isInterruptible); exits.push(options); };
+    f.screen.call = {call_id: 5};
+    assert.equal(f.screen.isInterruptible, false, 'Hey Jibo does not take over a call');
+    f.screen.leave();
+    assert.deepEqual(seen, [true], 'BEam denies the exit of a busy skill: it is not busy while leaving');
+    assert.equal(exits.length, 1);
+    f.screen.halt();
+});
+
+test('a swipe asks BEam to exit again while leaving, until BEam has started to close the skill', () => {
+    const f = fixture(), exits = [];
+    f.screen.exit = options => exits.push(options);
+    f.screen.leave(); f.screen.leave();
+    assert.equal(exits.length, 2, 'BEam may have ignored the first request');
+    f.screen.closing = {}; f.screen.leave();
+    assert.equal(exits.length, 2, 'nothing more once the skill is closing');
+    f.screen.halt();
+});
+
 test('"video call Anna" while TeleJibo is open looks for Anna, unless a call is under way', () => {
     const f = fixture();
     f.screen.open({asr: {text: 'video call Anna'}});

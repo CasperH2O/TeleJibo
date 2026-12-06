@@ -1,0 +1,10 @@
+--- a/src/modules/audio_coding/codecs/opus/opus_interface.cc
++++ b/src/modules/audio_coding/codecs/opus/opus_interface.cc
+@@ -218,5 +218,6 @@
+ int16_t WebRtcOpus_SetDredDuration(OpusEncInst* inst, int32_t duration_10ms) {
+   if (inst) {
+-    return ENCODER_CTL(inst, OPUS_SET_DRED_DURATION(duration_10ms));
++    const int result = ENCODER_CTL(inst, OPUS_SET_DRED_DURATION(duration_10ms));
++    return result == OPUS_UNIMPLEMENTED && duration_10ms == 0 ? 0 : result;
+   } else {
+     return -1;

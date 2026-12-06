@@ -102,7 +102,9 @@ function create() {
         send: function (value) { return !!this.supervisor && this.supervisor.send(value); },
         // The helper may stay for calls only while signed in and asked to.
         keeps: function () {
-            return !!this.settings.background && this.running() && !!this.authorization && this.authorization.state === 'ready';
+            var supervisor = this.supervisor;
+            return !!this.settings.background && this.running() && !supervisor.stopping && !supervisor.failing &&
+                !!this.authorization && this.authorization.state === 'ready';
         },
         stop: function () {
             var supervisor = this.supervisor;

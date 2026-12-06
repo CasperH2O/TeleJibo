@@ -693,6 +693,105 @@ test('controller: a helper that cannot be started shows "stopped", closes the sk
     } finally { delete process.env.TELEJIBO_DATA_DIR; }
 });
 
+test('a helper that is gone reports one failure, even when a listener sends to it again', () => {
+    const {EventEmitter} = require('events');
+    const child = new EventEmitter();
+    child.stdin = Object.assign(new EventEmitter(), {destroyed: true, write: () => true, end: () => {}});
+    child.stdout = new EventEmitter(); child.stderr = new EventEmitter(); child.kill = () => {};
+    const timers = {setInterval: () => 1, clearInterval: () => {}, setTimeout: () => 1, clearTimeout: () => {}};
+    const s = new Supervisor({appRoot: '/app', dataRoot: '/data', apiFile: '/data/api.json', stateDir: '/data/account', media: true, timers,
+        launch: () => ({command: 'helper', prefix: []}), spawn: () => child});
+    assert.equal(s.start(), true);
+    const reasons = [];
+    // Closing the skill releases the media, which tells the helper: that must not fail again.
+    s.on('failure', reason => { reasons.push(reason); assert.equal(s.send({method: 'media.ready', enabled: false}), false); });
+    assert.equal(s.send({method: 'ping'}), false);
+    assert.deepEqual(reasons, ['helper_input_blocked']);
+    assert.equal(s.send({method: 'ping'}), false, 'nothing is sent while the helper is being stopped');
+    child.emit('exit', null, 'SIGABRT');
+    assert.equal(s.failing, false, 'the flag clears once the helper has exited');
+});
+
+test('a helper that never reports its exit is let go before BEam force-closes the skill', async () => {
+    const {EventEmitter} = require('events');
+    const child = new EventEmitter(), pending = [];
+    child.stdin = Object.assign(new EventEmitter(), {write: () => true, end: () => {}});
+    child.stdout = new EventEmitter(); child.stderr = new EventEmitter(); child.kill = () => {};
+    const timers = {setInterval: () => 1, clearInterval: () => {}, clearTimeout: () => {}, setTimeout: (fn, ms) => { pending.push([ms, fn]); return pending.length; }};
+    const s = new Supervisor({appRoot: '/app', dataRoot: '/data', apiFile: '/data/api.json', stateDir: '/data/account', media: true, timers,
+        launch: () => ({command: 'helper', prefix: []}), spawn: () => child});
+    s.start();
+    const stopped = s.stop();
+    const last = Math.max(...pending.map(([ms]) => ms));
+    assert.ok(last < 5000, 'the last resort comes before BEam force-closes after 5 s: ' + last);
+    pending.find(([ms]) => ms === last)[1]();
+    await stopped;
+    assert.equal(s.child, null); assert.equal(s.stopping, null);
+});
+
+test('nothing the helper printed before a failure reaches the listeners after it', () => {
+    const {EventEmitter} = require('events');
+    const child = new EventEmitter();
+    child.stdin = Object.assign(new EventEmitter(), {destroyed: true, write: () => true, end: () => {}});
+    child.stdout = new EventEmitter(); child.stderr = new EventEmitter(); child.kill = () => {};
+    const timers = {setInterval: () => 1, clearInterval: () => {}, setTimeout: () => 1, clearTimeout: () => {}};
+    const s = new Supervisor({appRoot: '/app', dataRoot: '/data', apiFile: '/data/api.json', stateDir: '/data/account', media: true, timers,
+        launch: () => ({command: 'helper', prefix: []}), spawn: () => child});
+    s.start();
+    const seen = []; s.on('status', value => seen.push(value.event));
+    child.stdout.emit('data', Buffer.from('{"event":"authorization","state":"ready"}\n'));
+    s.send({method: 'ping'});
+    child.stdout.emit('data', Buffer.from('{"event":"call","state":"callStateReady"}\n'));
+    assert.deepEqual(seen, ['authorization']);
+});
+
+test('the last words of a helper that died on its own are logged, printable and bounded', () => {
+    const {EventEmitter} = require('events');
+    const child = new EventEmitter();
+    child.stdin = Object.assign(new EventEmitter(), {write: () => true, end: () => {}});
+    child.stdout = new EventEmitter(); child.stderr = new EventEmitter(); child.kill = () => {};
+    const lines = [], timers = {setInterval: () => 1, clearInterval: () => {}, setTimeout: () => 1, clearTimeout: () => {}};
+    const s = new Supervisor({appRoot: '/app', dataRoot: '/data', apiFile: '/data/api.json', stateDir: '/data/account', media: true, timers,
+        log: {info() {}, debug() {}, warn() {}, error: line => lines.push(line)},
+        launch: () => ({command: 'helper', prefix: []}), spawn: () => child});
+    s.start();
+    child.stderr.emit('data', Buffer.from('x'.repeat(5000) + '\nCheck failed: a >= b (1 vs 2)\u0000\u0001'));
+    child.emit('exit', null, 'SIGABRT');
+    const line = lines.find(l => /helper stderr/.test(l));
+    assert.ok(line && /Check failed: a >= b \(1 vs 2\)$/.test(line) && line.length < 700, line);
+    // A clean exit says nothing.
+    lines.length = 0; s.start();
+    child.stderr.emit('data', Buffer.from('noise')); child.emit('exit', 0, null);
+    assert.equal(lines.filter(l => /helper stderr/.test(l)).length, 0);
+});
+
+test('controller: a helper that fails during a call ends the call state and leaves, however the cleanup goes', async () => {
+    for (const cleanup of ['works', 'rejects', 'throws']) {
+        const {screen, supervisor, controller} = openController();
+        screen.call = {call_id: 7}; screen.pendingCall = {call_id: 8};
+        if (cleanup === 'rejects') supervisor.stop = () => Promise.reject(new Error('stop failed'));
+        if (cleanup === 'throws') {
+            // The robot's crash: releasing the media sends to the helper, and that throws out of close().
+            controller.mediaReady = true;
+            supervisor.send = () => { throw new Error('send failed'); };
+        }
+        supervisor.emit('failure', 'helper_input_blocked');
+        await new Promise(resolve => setTimeout(resolve, 20));
+        assert.equal(screen.left, 1, 'the screen leaves (cleanup ' + cleanup + ')');
+        assert.equal(screen.call, null); assert.equal(screen.pendingCall, null);
+    }
+});
+
+test('session: Telegram is not said to stay connected while the helper is failing or stopping', () => {
+    const session = require('../telejibo/lib/session.js').get();
+    session.settings = {background: true}; session.authorization = {state: 'ready'};
+    session.supervisor = {child: {}, stopping: null, failing: false};
+    assert.equal(session.keeps(), true);
+    session.supervisor.failing = true; assert.equal(session.keeps(), false);
+    session.supervisor.failing = false; session.supervisor.stopping = Promise.resolve(); assert.equal(session.keeps(), false);
+    require('../telejibo/lib/session.js').discard();
+});
+
 test('the helper supervisor reports a refused spawn instead of throwing', () => {
     const reasons = [];
     const s = new Supervisor({appRoot: '/app', dataRoot: '/data', apiFile: '/data/api.json', stateDir: '/data/account', media: true,

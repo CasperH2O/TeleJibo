@@ -7,9 +7,12 @@ from pathlib import Path
 import shlex
 import shutil
 import subprocess
+import sys
 import time
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import media_patches  # noqa: E402
 REPO = HERE
 DATA = HERE / 'data'
 
@@ -115,16 +118,9 @@ def main():
     shutil.copy2(h264 / 'libopenh264.a', prefix / 'lib/libopenh264.a')
     ffmpeg = work / 'ffmpeg'
     ffmpeg.mkdir(exist_ok=True)
-    # glibc 2.17 exports sysctl, but Zig's modern headers omit sys/sysctl.h.
-    # Check the declaration as well as the linker symbol (see recorded patch).
-    configure = source / 'ffmpeg/configure'
-    text = configure.read_text()
-    before = 'check_func  sysctl\n'
-    after = 'check_func_headers sys/sysctl.h sysctl\n'
-    if before in text:
-        configure.write_text(text.replace(before, after))
-    elif after not in text:
-        raise SystemExit('FFmpeg sysctl patch context changed')
+    # Edits to the pinned sources (media_patches.py, written out in media/patches/): FFmpeg checks
+    # the sysctl declaration as well as the symbol, because Zig's headers omit sys/sysctl.h.
+    media_patches.apply(source)
     run('ffmpeg-configure', [source / 'ffmpeg/configure', '--prefix=' + str(prefix),
         '--enable-cross-compile', '--target-os=linux', '--arch=arm', '--cpu=cortex-a15',
         '--cc=' + str(wrappers / 'cc'), '--cxx=' + str(wrappers / 'cxx'),

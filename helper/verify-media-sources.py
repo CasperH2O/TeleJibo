@@ -3,17 +3,20 @@
 import hashlib
 import json
 import os
+import sys
 from pathlib import Path
 import tarfile
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import media_patches  # noqa: E402
 DATA = HERE / 'data'
 SUBMODULES = {'abseil': 'abseil-cpp', 'sframe': 'sframe/src',
               'libsrtp': 'libsrtp', 'libyuv': 'libyuv'}
 
 
 def main():
-    report = {'sources': {}, 'changed': [], 'patches': ['ffmpeg/configure: require sysctl header and symbol']}
+    report = {'sources': {}, 'changed': [], 'patches': [patch['name'] for patch in media_patches.PATCHES]}
     for pin in json.loads((HERE / 'media-pins.json').read_text())['sources']:
         archive = DATA / 'downloads' / pin['archive']
         with archive.open('rb') as stream:
@@ -29,8 +32,9 @@ def main():
                 if not relative or member.isdir():
                     continue
                 expected = source.extractfile(member).read() if member.isfile() else None
-                if pin['name'] == 'ffmpeg' and relative == 'configure':
-                    expected = expected.replace(b'check_func  sysctl\n', b'check_func_headers sys/sysctl.h sysctl\n')
+                for patch in media_patches.PATCHES:
+                    if pin['name'] == patch['source'] and relative == patch['file'] and expected is not None:
+                        expected = expected.replace(patch['before'].encode(), patch['after'].encode())
                 for root in roots:
                     path = root / relative
                     if member.isfile():

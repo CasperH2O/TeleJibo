@@ -199,14 +199,17 @@ var controller = {
                 screen.event(value);
             },
             failure: function () {
-                screen.message = layout.text.stopped; screen.password = ''; screen.qr = null; screen.render();
-                close().then(function () { if (screen.view) screen.leave(); });
+                // The helper is gone, and its call with it. The close is deferred so its own sends cannot
+                // re-enter the supervisor, and the screen leaves whether or not it succeeds (D47).
+                screen.message = layout.text.stopped; screen.password = ''; screen.qr = null; screen.call = null; screen.pendingCall = null; screen.render();
+                var leave = function () { if (screen.view) screen.leave(); };
+                Promise.resolve().then(close).then(leave, leave);
             },
             gone: function () {
                 // A close we asked for stops the helper too; its exit is no news then.
                 if (closePromise || listener !== mine) return;
                 // Signed out (the helper said so) or stopped unexpectedly.
-                screen.password = ''; screen.qr = null; screen.call = null;
+                screen.password = ''; screen.qr = null; screen.call = null; screen.pendingCall = null;
                 if (screen.state !== 'closed') screen.state = 'stopped';
                 screen.render();
                 if (screen.view) screen.leave();
@@ -217,7 +220,7 @@ var controller = {
         // If the background script already runs the helper, this tells the screen at once
         // where sign-in stands and of a call that is ringing.
         session.attach(mine);
-        // 'failed' needs no handling here: the helper's 'failure' event has already shown "stopped" and closed the screen.
+        // 'failed' needs no handling here: the helper's 'failure' event has already told the screen.
         var started = session.start({appRoot: appRoot, Supervisor: Supervisor, log: screen.log});
         if (started === 'setup') { session.detach(mine); listener = null; screen.state = 'setup'; screen.render(); return; }
         bindKeyboard(screen);

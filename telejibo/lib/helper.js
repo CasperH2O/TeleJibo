@@ -29,6 +29,7 @@ class Supervisor extends events.EventEmitter {
         this.options = options;
         this.log = createLog(options.log, 'helper');
         this.child = null; this.buffer = ''; this.stopping = null; this.beat = null;
+        this.failing = false; this.errorTail = '';
         this.decoder = new StringDecoder('utf8');
         this.timers = options.timers || require('timers');
     }
@@ -53,6 +54,7 @@ class Supervisor extends events.EventEmitter {
         // exits fail with EPIPE, which must not become an uncaught error.
         if (options.media) for (var fd = 3; fd <= 6; ++fd) if (child.stdio && child.stdio[fd]) child.stdio[fd].on('error', function () {});
         child.stdout.on('data', function (data) {
+            if (self.failing) return;
             self.buffer += self.decoder.write(data);
             var end;
             while ((end = self.buffer.indexOf('\n')) >= 0) {
@@ -66,11 +68,14 @@ class Supervisor extends events.EventEmitter {
             }
             if (Buffer.byteLength(self.buffer) > 131072) self.fail('helper_output_limit');
         });
-        // Drain diagnostics without retaining text that might contain private data.
-        child.stderr.on('data', function () {});
+        // Diagnostics are drained. Only the last 600 characters are kept, and logged when the helper
+        // exits with an error code or a signal (a failed library check names its file and line there).
+        child.stderr.on('data', function (data) { self.errorTail = (self.errorTail + data.toString('latin1')).slice(-600); });
         child.on('error', function () { self.fail('helper_start_failed'); });
         child.on('exit', function (code, signal) {
             self.log.info('exited; code', code, 'signal', signal || 'none');
+            if ((code || signal) && self.errorTail) self.log.error('helper stderr: ' + self.errorTail.replace(/[^\x20-\x7e]+/g, ' ').trim());
+            self.errorTail = '';
             if (self.beat !== null) self.timers.clearInterval(self.beat);
             self.beat = null;
             if (self.child === child) self.child = null;
@@ -82,7 +87,7 @@ class Supervisor extends events.EventEmitter {
         return true;
     }
     send(value) {
-        if (!this.child || this.stopping) return false;
+        if (!this.child || this.stopping || this.failing) return false;
         var line = JSON.stringify(value) + '\n';
         if (Buffer.byteLength(line) > 16384) throw Error('helper_input_limit');
         var stream = this.child.stdin;
@@ -92,30 +97,37 @@ class Supervisor extends events.EventEmitter {
         try { stream.write(line); return true; }
         catch (_) { this.fail('helper_input_failed'); return false; }
     }
+    // A failure is reported once. A listener that answers it by sending to the helper (releasing
+    // the media does) must not start another failure: that would recurse until the stack overflows
+    // and the screen never leaves (D47).
     fail(reason) {
+        if (this.failing) return;
+        this.failing = true;
         this.log.error(reason);
-        this.emit('failure', reason);
-        this.stop();
+        try { this.emit('failure', reason); } finally { this.stop(); }
     }
     stop() {
         if (this.stopping) return this.stopping;
         var self = this, child = this.child;
         if (this.beat !== null) this.timers.clearInterval(this.beat);
         this.beat = null;
-        if (!child) return Promise.resolve();
+        if (!child) { this.failing = false; return Promise.resolve(); }
         this.stopping = new Promise(function (resolve) {
-            var term = null, kill = null, finished = false;
+            var term = null, kill = null, last = null, finished = false;
             function done() {
                 if (finished) return;
                 finished = true;
                 if (term !== null) self.timers.clearTimeout(term);
                 if (kill !== null) self.timers.clearTimeout(kill);
-                self.child = null; self.buffer = ''; self.stopping = null;
+                if (last !== null) self.timers.clearTimeout(last);
+                self.child = null; self.buffer = ''; self.stopping = null; self.failing = false;
                 resolve();
             }
             child.once('exit', done);
             term = self.timers.setTimeout(function () { child.kill('SIGTERM'); }, 2000);
             kill = self.timers.setTimeout(function () { child.kill('SIGKILL'); }, 3500);
+            // BEam force-closes a skill after 5 s: stop for good before that, exit event or not.
+            last = self.timers.setTimeout(done, 4500);
             try { child.stdin.end('{"method":"close"}\n'); } catch (_) { child.kill('SIGTERM'); }
             if (child.exitCode !== null && child.exitCode !== undefined) done();
         });

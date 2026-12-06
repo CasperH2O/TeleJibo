@@ -54,6 +54,12 @@ python3 tools/test-media.py      # pipe framing, the camera records and live-Web
 They need the downloads from `fetch.py`/`fetch-media.py` and the Zig compiler from
 `tools/setup.py`.
 
+Run the call engine itself, two copies of the helper's `Engine` answering each other, under
+qemu with the robot root file system (`LD_LIBRARY_PATH` pointing at `data/release-runtime`):
+`engine-loopback-test <seconds>`, and with a live VP8 WebM file as a second argument to send
+it through the camera pipe the way the skill does. Both calls must establish and stop cleanly
+with audio and video both ways. Run it after every engine or library update.
+
 `build-media.py` also builds two ARM checks that link the call engine; run them
 under `qemu-arm -L <robot root file system>`: `video-frame-test`, and
 `camera-encoder-test <file.webm>`, which passes a real VP8 WebM file (for example

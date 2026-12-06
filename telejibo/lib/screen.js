@@ -49,8 +49,9 @@ module.exports = function createScreen(jibo, BeSkill, controller, qrFactory) {
             // Contacts paging: strip offset in px, the finger's drag, the spring and a requested page.
             this.slide = {x: 0, velocity: 0, target: 0}; this.dragging = null; this.animation = null; this.turning = null; this.pan = null;
         }
-        // Hey Jibo must not take over mid-call, including during a video-only test.
-        get isInterruptible() { return !this.call && !this.pendingCall; }
+        // BEam holds lower-priority switches (idle, proactive) back while this is false. Our own exit
+        // is always allowed: BEam would refuse it while a call is still recorded (D47).
+        get isInterruptible() { return this.leaving || !this.call && !this.pendingCall; }
         active() {
             var views = jibo.face.views;
             return !!this.view && !this.closing && views.currentView === this.view && this.view.state !== 'destroyed' &&
@@ -85,7 +86,8 @@ module.exports = function createScreen(jibo, BeSkill, controller, qrFactory) {
             this.render();
         }
         leave() {
-            if (this.leaving) return;
+            // Asked again by a swipe: BEam may have ignored the first exit, and a second changes nothing.
+            if (this.leaving) { if (!this.closing) this.exit({noElementsOfSurprise: true}); return; }
             this.leaving = true; this.message = ''; this.render();
             this.exit({noElementsOfSurprise: true});
         }

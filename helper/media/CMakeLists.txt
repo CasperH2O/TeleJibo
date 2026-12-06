@@ -54,3 +54,7 @@ target_link_libraries(camera-encoder-test PRIVATE jibo_media)
 add_executable(account-test ../tests/account-test.cpp "${tg}/third-party/json11.cpp")
 target_compile_features(account-test PRIVATE cxx_std_20)
 target_include_directories(account-test PRIVATE "${tg}" "${CMAKE_CURRENT_SOURCE_DIR}")
+
+add_executable(engine-loopback-test ../tests/engine-loopback-test.cpp)
+target_include_directories(engine-loopback-test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+target_link_libraries(engine-loopback-test PRIVATE jibo_media "${TDLIB_LIBRARY}")
