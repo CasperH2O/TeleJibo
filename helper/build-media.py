@@ -138,7 +138,7 @@ def main():
     run('ffmpeg-install', [make, 'install'], ffmpeg)
     # Populate only empty/marked archive submodule directories. Copies preserve
     # tg_owt's include paths using libsrtp/../libsrtp_config; symlinks don't.
-    for relative, name in [('abseil-cpp', 'abseil'), ('crc32c/src', 'crc32c'),
+    for relative, name in [('abseil-cpp', 'abseil'), ('sframe/src', 'sframe'),
                             ('libsrtp', 'libsrtp'), ('libyuv', 'libyuv')]:
         destination = source / 'tg_owt/src/third_party' / relative
         if destination.is_symlink():
@@ -154,9 +154,13 @@ def main():
             shutil.copytree(source / name, destination)
     if args.dependencies_only:
         return
+    runtimes = sorted((DATA / 'runtime').glob('libtdjson.so.*'))
+    if len(runtimes) != 1:
+        raise SystemExit('Expected exactly one TDLib runtime in data/runtime, found ' + str([p.name for p in runtimes]))
+    runtime = runtimes[0]
     run('engine-configure', [*common, '-S', HERE / 'media', '-B', work / 'engine',
         '-DMEDIA_SOURCE=' + str(source), '-DMEDIA_PREFIX=' + str(prefix),
-        '-DTDLIB_LIBRARY=' + str(next((DATA / 'runtime').glob('libtdjson.so.*'))),
+        '-DTDLIB_LIBRARY=' + str(runtime),
         '-DTDLIB_PREFIX=' + str(DATA / 'prefix')])
     run('engine-build', [cmake, '--build', work / 'engine', '-j', '8'])
 

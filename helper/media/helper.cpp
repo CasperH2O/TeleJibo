@@ -10,6 +10,7 @@
 #include "api/video/video_sink_interface.h"
 #include "modules/audio_device/include/audio_device.h"
 #include "rtc_base/ssl_adapter.h"
+#include "rtc_base/thread.h"
 #include "api/video/i420_buffer.h"
 #include "rtc_base/time_utils.h"
 #include "pipe-media.h"
@@ -168,7 +169,7 @@ struct AudioSink : tgcalls::FakeAudioDeviceModule::Renderer {
         return true;
     }
 };
-struct VideoSink : rtc::VideoSinkInterface<webrtc::VideoFrame> {
+struct VideoSink : webrtc::VideoSinkInterface<webrtc::VideoFrame> {
     std::atomic<unsigned> frames{0};
     std::atomic<int> width{0}, height{0};
     std::unique_ptr<jibo_media::Writer> output;
@@ -176,8 +177,8 @@ struct VideoSink : rtc::VideoSinkInterface<webrtc::VideoFrame> {
     explicit VideoSink(bool pipes) { if (pipes) output = std::make_unique<jibo_media::Writer>(jibo_media::video, 640 * 480 * 3); }
     void OnFrame(const webrtc::VideoFrame &frame) override {
         ++frames; width = frame.width(); height = frame.height();
-        if (output && rtc::TimeMicros() - last >= 100000) {
-            last = rtc::TimeMicros();
+        if (output && webrtc::TimeMicros() - last >= 100000) {
+            last = webrtc::TimeMicros();
             auto pixels = jibo_media::displayFrame(frame);
             const int w = pixels->width(), h = pixels->height();
             std::vector<uint8_t> bytes(12 + w * h * 3 / 2);
@@ -416,7 +417,7 @@ int main(int argc, char **argv) {
         fcntl(STDIN_FILENO, F_SETFL, fcntl(STDIN_FILENO, F_GETFL) | O_NONBLOCK);
         td_execute("{\"@type\":\"setLogVerbosityLevel\",\"new_verbosity_level\":0}");
         td_execute("{\"@type\":\"setLogStream\",\"log_stream\":{\"@type\":\"logStreamEmpty\"}}");
-        if (!rtc::InitializeSSL()) throw std::runtime_error("ssl_initialization");
+        if (!webrtc::InitializeSSL()) throw std::runtime_error("ssl_initialization");
         // Jibo's camera stream is VP8, so the robot offers only that; every Telegram app takes it.
         tgcalls::SetProbeCodec(pipeMedia ? "VP8" : "AUTO"); tgcalls::SetPipeCapture(pipeMedia); tgcalls::Register<tgcalls::InstanceV2Impl>();
         client = td_create_client_id();

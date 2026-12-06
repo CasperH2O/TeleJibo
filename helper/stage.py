@@ -59,7 +59,15 @@ def main():
     parser.parse_args()
     os.umask(0o022)
     result = json.loads((DATA / 'release-runtime/result.json').read_text())
-    runtime = next(iter(sorted((DATA / 'release-runtime').glob('libtdjson.so.*[0-9]'))))
+    runtimes = sorted((DATA / 'release-runtime').glob('libtdjson.so.*[0-9]'))
+    if len(runtimes) != 1:
+        raise SystemExit('Expected exactly one TDLib runtime in data/release-runtime, found ' + str([p.name for p in runtimes]))
+    runtime = runtimes[0]
+    helper = DATA / 'media-build/engine/telegram-helper'
+    needed = [line.split('[')[1].rstrip(']') for line in subprocess.check_output(['readelf', '-d', str(helper)], text=True).splitlines()
+              if '(NEEDED)' in line and 'libtdjson' in line]
+    if needed != [runtime.name]:
+        raise SystemExit('The helper needs ' + str(needed) + ' but the staged runtime is ' + runtime.name + '; rebuild the helper')
     if not all(result['checks'].values()) or digest(runtime) != result['sha256']:
         raise SystemExit('Build the release runtime with relink-tdlib.py first')
     pins = json.loads((HERE / 'pins.json').read_text())
@@ -73,7 +81,7 @@ def main():
     subprocess.run([str(strip), '--strip-unneeded', '-o', str(stage / 'bin/telegram-helper'),
                     str(DATA / 'media-build/engine/telegram-helper')], check=True, timeout=60)
     shutil.copy2(runtime, stage / 'bin' / runtime.name)
-    for name in ['tgcalls', 'tg_owt', 'abseil', 'crc32c', 'libsrtp', 'opus', 'vpx', 'openh264', 'jpeg', 'ffmpeg', 'libyuv']:
+    for name in ['tgcalls', 'tg_owt', 'abseil', 'sframe', 'libsrtp', 'opus', 'vpx', 'openh264', 'jpeg', 'ffmpeg', 'libyuv']:
         source = DATA / 'media-src' / name
         for path in source.rglob('*'):
             if path.is_file() and (path.name.upper().startswith(LICENSE_NAMES) or path.name == 'README.ijg'):

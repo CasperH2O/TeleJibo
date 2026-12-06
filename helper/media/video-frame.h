@@ -7,7 +7,7 @@
 namespace jibo_media {
 // JIVF carries upright pixels, not WebRTC's separate pending-rotation metadata.
 // Scale before rotating to keep the extra allocation within the pipe's bounds.
-inline rtc::scoped_refptr<webrtc::I420Buffer> displayFrame(const webrtc::VideoFrame &frame) {
+inline webrtc::scoped_refptr<webrtc::I420Buffer> displayFrame(const webrtc::VideoFrame &frame) {
     const auto rotation = frame.rotation();
     const bool sideways = rotation == webrtc::kVideoRotation_90 || rotation == webrtc::kVideoRotation_270;
     const int displayWidth = sideways ? frame.height() : frame.width();

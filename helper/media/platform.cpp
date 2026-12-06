@@ -10,13 +10,15 @@
 #include "api/video_codecs/builtin_video_encoder_factory.h"
 #include "api/video_codecs/builtin_video_decoder_factory.h"
 #include "api/video_codecs/video_encoder.h"
-#include "media/base/adapted_video_track_source.h"
+#include "api/environment/environment.h"
+#include "api/video/adapted_video_track_source.h"
 #include "rtc_base/time_utils.h"
 #include <atomic>
 #include <algorithm>
 #include <chrono>
 #include <cstring>
 #include <mutex>
+#include <span>
 #include <thread>
 #include "api/video/encoded_image.h"
 #include "modules/video_coding/codecs/interface/common_constants.h"
@@ -41,9 +43,9 @@ public:
         });
         return formats;
     }
-    std::unique_ptr<webrtc::VideoEncoder> CreateVideoEncoder(const webrtc::SdpVideoFormat &format) override {
+    std::unique_ptr<webrtc::VideoEncoder> Create(const webrtc::Environment &env, const webrtc::SdpVideoFormat &format) override {
         if (selectedCodec != "AUTO" && format.name != selectedCodec) return nullptr;
-        auto encoder = inner_->CreateVideoEncoder(format);
+        auto encoder = inner_->Create(env, format);
         if (encoder && pipeCapture && format.name == "VP8") return cameraEncoder(std::move(encoder));
         return encoder;
     }
@@ -79,22 +81,22 @@ public:
         }
         passed_ = true;
         if (types && std::find(types->begin(), types->end(), webrtc::VideoFrameType::kVideoFrameKey) != types->end() && !wantKey_) {
-            wantKey_ = true; wantedAt_ = rtc::TimeMicros();
+            wantKey_ = true; wantedAt_ = webrtc::TimeMicros();
         }
         jibo_media::EncodedFrame next;
         if (!queue.pop(next) || !callback_) {
-            if (callback_) callback_->OnDroppedFrame(webrtc::EncodedImageCallback::DropReason::kDroppedByEncoder);
+            if (callback_) callback_->OnFrameDropped(frame.rtp_timestamp(), 0, true);
             return WEBRTC_VIDEO_CODEC_OK;
         }
         // The hardware encoder cannot be asked for a keyframe, but its next one is never far
         // off: the far side waits for it. Only if none comes is a new stream asked for.
         if (next.key) wantKey_ = false;
-        else if (wantKey_ && rtc::TimeMicros() - wantedAt_ > keyframePatienceUs) { queue.requestRestart(); wantedAt_ = rtc::TimeMicros(); }
+        else if (wantKey_ && webrtc::TimeMicros() - wantedAt_ > keyframePatienceUs) { queue.requestRestart(); wantedAt_ = webrtc::TimeMicros(); }
         webrtc::EncodedImage image;
         image.SetEncodedData(webrtc::EncodedImageBuffer::Create(next.data.data(), next.data.size()));
         image._encodedWidth = uint32_t(next.width); image._encodedHeight = uint32_t(next.height);
         image._frameType = next.key ? webrtc::VideoFrameType::kVideoFrameKey : webrtc::VideoFrameType::kVideoFrameDelta;
-        image.SetRtpTimestamp(frame.timestamp());
+        image.SetRtpTimestamp(frame.rtp_timestamp());
         image.capture_time_ms_ = frame.render_time_ms();
         image.rotation_ = webrtc::kVideoRotation_0;
         image.SetSimulcastIndex(0);
@@ -115,7 +117,7 @@ public:
     }
     void OnPacketLossRateUpdate(float rate) override { inner_->OnPacketLossRateUpdate(rate); }
     void OnRttUpdate(int64_t rtt) override { inner_->OnRttUpdate(rtt); }
-    void OnLossNotification(const LossNotification &notification) override { inner_->OnLossNotification(notification); }
+    void SetComplexity(std::span<const webrtc::VideoCodecComplexity> layers, ComplexityControlMode mode) override { inner_->SetComplexity(layers, mode); }
     EncoderInfo GetEncoderInfo() const override {
         auto info = inner_->GetEncoderInfo();
         if (jibo_media::encodedCamera().streaming) {
@@ -132,7 +134,7 @@ std::unique_ptr<webrtc::VideoEncoder> cameraEncoder(std::unique_ptr<webrtc::Vide
     return std::make_unique<CameraEncoder>(std::move(inner));
 }
 
-class Source : public rtc::AdaptedVideoTrackSource {
+class Source : public webrtc::AdaptedVideoTrackSource {
     std::unique_ptr<jibo_media::CameraInput> input;
     std::vector<uint8_t> raw;
     webrtc::scoped_refptr<webrtc::I420Buffer> placeholder;
@@ -156,7 +158,7 @@ class Source : public rtc::AdaptedVideoTrackSource {
         ++sequence;
         memset(pixels->MutableDataU(), 90, pixels->StrideU() * 120);
         memset(pixels->MutableDataV(), 160, pixels->StrideV() * 120);
-        send(pixels, rtc::TimeMicros());
+        send(pixels, webrtc::TimeMicros());
     }
 public:
     Source() {
@@ -167,12 +169,12 @@ public:
     SourceState state() const override { return kLive; }
     bool remote() const override { return false; }
     bool is_screencast() const override { return false; }
-    absl::optional<bool> needs_denoising() const override { return false; }
+    std::optional<bool> needs_denoising() const override { return false; }
     // The camera was switched on: nothing sent while it was off may reach the call.
     void resume() { fresh = true; }
     // Called every few milliseconds by the capture thread while the camera is on.
     void pump() {
-        int64_t now = rtc::TimeMicros();
+        int64_t now = webrtc::TimeMicros();
         if (!input) {
             if (now - syntheticAt >= 100000) { syntheticAt = now; pattern(); }
             return;
@@ -224,7 +226,7 @@ public:
         }
     }
     void setPreferredCaptureAspectRatio(float) override {}
-    void setUncroppedOutput(std::shared_ptr<rtc::VideoSinkInterface<webrtc::VideoFrame>>) override {}
+    void setUncroppedOutput(std::shared_ptr<webrtc::VideoSinkInterface<webrtc::VideoFrame>>) override {}
     int getRotation() override { return 0; }
 private:
     webrtc::scoped_refptr<Source> source_;
@@ -244,8 +246,8 @@ public:
     bool supportsEncoding(const std::string &codec) override {
         return selectedCodec == "AUTO" ? codec == "VP8" || codec == "H264" : codec == selectedCodec;
     }
-    webrtc::scoped_refptr<webrtc::VideoTrackSourceInterface> makeVideoSource(rtc::Thread*, rtc::Thread*) override {
-        return rtc::make_ref_counted<Source>();
+    webrtc::scoped_refptr<webrtc::VideoTrackSourceInterface> makeVideoSource(webrtc::Thread*, webrtc::Thread*) override {
+        return webrtc::make_ref_counted<Source>();
     }
     void adaptVideoSource(webrtc::scoped_refptr<webrtc::VideoTrackSourceInterface>, int, int, int) override {}
     std::unique_ptr<VideoCapturerInterface> makeVideoCapturer(

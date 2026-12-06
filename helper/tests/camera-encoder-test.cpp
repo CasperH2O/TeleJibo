@@ -27,12 +27,13 @@ namespace tgcalls { void SetProbeCodec(const std::string&); void SetPipeCapture(
 
 struct Collected : webrtc::EncodedImageCallback {
     std::vector<webrtc::EncodedImage> images;
-    unsigned dropped = 0;
+    unsigned dropped = 0, droppedSpatial = 99;
+    uint32_t droppedStamp = 0; bool droppedLast = false;
     Result OnEncodedImage(const webrtc::EncodedImage &image, const webrtc::CodecSpecificInfo *info) override {
         check(info && info->codecType == webrtc::kVideoCodecVP8);
         images.push_back(image); return Result(Result::OK);
     }
-    void OnDroppedFrame(DropReason) override { ++dropped; }
+    void OnFrameDropped(uint32_t stamp, int spatial, bool last) override { ++dropped; droppedStamp = stamp; droppedSpatial = unsigned(spatial); droppedLast = last; }
 };
 struct Pictures : webrtc::DecodedImageCallback {
     int count = 0, width = 0, height = 0;
@@ -52,7 +53,7 @@ int main(int argc, char **argv) {
     auto formats = factory->GetSupportedFormats();
     check(!formats.empty());
     for (const auto &format : formats) check(format.name == "VP8");
-    auto encoder = factory->CreateVideoEncoder(formats[0]);
+    auto encoder = factory->Create(webrtc::EnvironmentFactory().Create(), formats[0]);
     check(bool(encoder));
     webrtc::VideoCodec codec;
     codec.codecType = webrtc::kVideoCodecVP8; codec.width = 1280; codec.height = 720;
@@ -77,6 +78,8 @@ int main(int argc, char **argv) {
     };
     // Nothing waiting: the frame is dropped, not invented.
     check(encoder->Encode(picture(1), &key) == WEBRTC_VIDEO_CODEC_OK && out.images.empty() && out.dropped == 1);
+    // The drop names the frame (its RTP timestamp), the only spatial layer, and ends the temporal unit.
+    check(out.droppedStamp == 1 && out.droppedSpatial == 0 && out.droppedLast);
     for (size_t i = 0; i < frames.size(); ++i) {
         queue.push(frames[i]);
         check(encoder->Encode(picture(uint32_t(3600 * (i + 1))), i == 0 ? &key : &delta) == WEBRTC_VIDEO_CODEC_OK);

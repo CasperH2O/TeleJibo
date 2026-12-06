@@ -8,7 +8,7 @@ import tarfile
 
 HERE = Path(__file__).resolve().parent
 DATA = HERE / 'data'
-SUBMODULES = {'abseil': 'abseil-cpp', 'crc32c': 'crc32c/src',
+SUBMODULES = {'abseil': 'abseil-cpp', 'sframe': 'sframe/src',
               'libsrtp': 'libsrtp', 'libyuv': 'libyuv'}
 
 

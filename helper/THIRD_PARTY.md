@@ -12,7 +12,7 @@ setup and retain their upstream terms and notices.
 | json11 in tgcalls | MIT, copyright Dropbox, Inc.; notice in `tgcalls/third-party/json11.hpp` and `.cpp`, reproduced in `licenses/json11-MIT.txt` |
 | [tg_owt](https://github.com/desktop-app/tg_owt) / WebRTC | BSD-3-Clause at root; bundled third-party trees have additional terms/notices |
 | abseil | Apache-2.0 (`LICENSE`) |
-| crc32c | BSD-3-Clause (`LICENSE`) |
+| sframe | BSD-2-Clause, Cisco Systems (`LICENSE`) |
 | libsrtp | BSD-style, Cisco and other contributors (`LICENSE`) |
 | Opus | BSD-style plus patent grants/conditions (`COPYING`, `LICENSE_PLEASE_READ.txt`) |
 | libvpx, libyuv | BSD-style plus `PATENTS` and contributor notices |

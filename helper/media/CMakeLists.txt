@@ -16,8 +16,9 @@ add_subdirectory("${MEDIA_SOURCE}/tg_owt" webrtc)
 set(tg "${MEDIA_SOURCE}/tgcalls/tgcalls")
 # Build the native one-to-one engine and its production relay implementation.
 # Group calls and desktop camera/screen capture are outside this application.
-file(GLOB core_sources "${tg}/*.cpp" "${tg}/v2/*.cpp" "${tg}/utils/*.cpp")
-list(FILTER core_sources EXCLUDE REGEX "InstanceV2ReferenceImpl.cpp$")
+# group/GroupExternalAudio.cpp holds the audio injection the one-to-one engine also uses.
+file(GLOB core_sources "${tg}/*.cpp" "${tg}/v2/*.cpp" "${tg}/utils/*.cpp" "${tg}/group/GroupExternalAudio.cpp")
+list(FILTER core_sources EXCLUDE REGEX "InstanceV2ReferenceImpl.cpp$|InstanceV2CompatImpl.cpp$|Test.cpp$")
 add_library(jibo_tgcalls STATIC ${core_sources} "${tg}/third-party/json11.cpp" platform.cpp)
 target_compile_features(jibo_tgcalls PUBLIC cxx_std_20)
 target_compile_definitions(jibo_tgcalls PUBLIC TGCALLS_USE_STD_OPTIONAL)
