@@ -59,7 +59,7 @@ def main():
     parser.parse_args()
     os.umask(0o022)
     result = json.loads((DATA / 'release-runtime/result.json').read_text())
-    runtime = DATA / 'release-runtime/libtdjson.so.1.8.69'
+    runtime = next(iter(sorted((DATA / 'release-runtime').glob('libtdjson.so.*[0-9]'))))
     if not all(result['checks'].values()) or digest(runtime) != result['sha256']:
         raise SystemExit('Build the release runtime with relink-tdlib.py first')
     pins = json.loads((HERE / 'pins.json').read_text())

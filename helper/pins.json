@@ -2,9 +2,9 @@
   "sources": [
     {
       "repository": "tdlib/td",
-      "commit": "4c6377aa7386c39217878a9a56d581922ad37ca4",
-      "url": "https://codeload.github.com/tdlib/td/tar.gz/4c6377aa7386c39217878a9a56d581922ad37ca4",
-      "sha256": "472015605fffa826bfba6ccf7d888905b436ecce94c8a6826203792edfbe5731",
+      "commit": "d18edaa2992e9caf2968d44b5fb8bec52ebd1e66",
+      "url": "https://codeload.github.com/tdlib/td/tar.gz/d18edaa2992e9caf2968d44b5fb8bec52ebd1e66",
+      "sha256": "8b3e5b7f2c81dd2f9db7d57fa4b0ce33f7d5f91311cb3bdaab72875c1c802781",
       "name": "tdlib-td.tar.gz",
       "destination": "td"
     }
@@ -22,8 +22,8 @@
     },
     {
       "name": "openssl.tar.gz",
-      "url": "https://codeload.github.com/openssl/openssl/tar.gz/refs/tags/openssl-3.5.6",
-      "sha256": "a572efd967f99e2dc8228c46ba45410948d5b9a343f1e0271b9960298982866b"
+      "url": "https://codeload.github.com/openssl/openssl/tar.gz/refs/tags/openssl-3.5.10",
+      "sha256": "e828336126e9435ae3a2e066efc0b1c9126a3bfe253454d34d2571d998cac8c1"
     },
     {
       "name": "zlib.tar.gz",

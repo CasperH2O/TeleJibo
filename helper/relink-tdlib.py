@@ -17,6 +17,9 @@ import time
 HERE = Path(__file__).resolve().parent
 REPO = HERE
 DATA = HERE / 'data'
+# The package limits that matter (32 MB ZIP, 64 MB unpacked) are checked by tools/package.py; this only
+# catches a runtime that grew by a lot without anyone noticing.
+SIZE_LIMIT = 36 * 1024 * 1024
 
 
 def main():
@@ -101,7 +104,7 @@ def main():
     exports = [line.split()[-1] for line in readelf.splitlines() if ' GLOBAL ' in line and ' UND ' not in line]
     expected = [line.strip().removesuffix(';') for line in (HERE / 'tdjson.exports').read_text().splitlines() if line.strip().startswith('td_')]
     checks = {'public_c_exports_exact': sorted(exports) == sorted(expected),
-              'within_size_limit': output.stat().st_size <= 33554432}
+              'within_size_limit': output.stat().st_size <= SIZE_LIMIT}
     report = {'checks': checks, 'bytes': output.stat().st_size, 'baseline_bytes': (DATA / 'runtime' / output.name).stat().st_size,
               'sha256': hashlib.sha256(output.read_bytes()).hexdigest(), 'exports': sorted(exports),
               'seconds': round(time.monotonic() - started, 2),
