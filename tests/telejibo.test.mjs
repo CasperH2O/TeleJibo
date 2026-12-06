@@ -482,11 +482,14 @@ test('supervisor guards the media pipes against EPIPE after the helper exits', (
 });
 
 // ---- The skill controller (index.js) with stand-ins for the SDK, the helper and devices.
-function loadController(data) {
+function loadController(data, refuseHelper) {
     const Module = require('module'), original = Module._load, supervisors = [], medias = [];
     class FakeSupervisor extends EventEmitter {
         constructor(options) { super(); this.options = options; this.sent = []; this.child = null; supervisors.push(this); }
-        start() { this.child = {stdio: []}; return true; }
+        start() {
+            if (refuseHelper) { this.emit('failure', 'helper_start_failed'); return false; }
+            this.child = {stdio: []}; return true;
+        }
         send(value) { this.sent.push(value); return true; }
         stop() { const child = this.child; this.child = null; if (child) this.emit('gone'); return Promise.resolve(); }
     }
@@ -650,3 +653,52 @@ test('controller: a keyframe request from the helper restarts the camera stream 
     await controller.close();
 });
 
+
+test('the manifest is for BEam 3.2.0: supported 3.2.0, the permissions the code needs, launch phrases, no launch.rule', () => {
+    const root = path.join(import.meta.dirname, '..');
+    const manifest = JSON.parse(fs.readFileSync(path.join(root, 'manifest.json'), 'utf8'));
+    const pack = JSON.parse(fs.readFileSync(path.join(root, 'telejibo/package.json'), 'utf8'));
+    const [major, minor] = manifest.supported.split('.').map(Number);
+    assert.ok(major > 3 || major === 3 && minor >= 2, 'BEam 3.2.0 turns a skill off below 3.2.0');
+    assert.deepEqual([...manifest.permissions].sort(), ['background', 'camera', 'jibo-apis', 'microphone', 'run-programs']);
+    assert.ok(manifest.phrases.length >= 1 && manifest.phrases.length <= 20);
+    assert.ok(manifest.phrases.includes('telejibo') && manifest.phrases.includes('video call {name}'));
+    assert.equal(manifest.version, pack.version, 'one version');
+    assert.equal(pack.jibo.launchRule, undefined, 'BEam ignores a custom skill\'s launch.rule');
+    assert.equal(fs.existsSync(path.join(root, 'telejibo/launch.rule')), false);
+    assert.equal(pack.jibo.background, 'background.js');
+});
+
+test('the data folder is the skill\'s own section of the Knowledge base, which needs no permission', () => {
+    const paths = require('../telejibo/lib/paths.js'), saved = process.env.TELEJIBO_DATA_DIR;
+    delete process.env.TELEJIBO_DATA_DIR;
+    try {
+        // BEam 3.2.0 (skill-permissions.js): /opt/jibo/Knowledge/<package name without @be/>.
+        assert.equal(paths.dataRoot(), path.join('/opt/jibo/Knowledge', '@be/telejibo'.slice(4)));
+        process.env.TELEJIBO_DATA_DIR = '/tmp/x'; assert.equal(paths.dataRoot(), '/tmp/x');
+    } finally { if (saved === undefined) delete process.env.TELEJIBO_DATA_DIR; else process.env.TELEJIBO_DATA_DIR = saved; }
+});
+
+test('controller: a helper that cannot be started shows "stopped", closes the skill and leaves nothing running', async () => {
+    const data = temp();
+    fs.writeFileSync(path.join(data, 'api.override.json'), JSON.stringify(KEY));
+    const loaded = loadController(data, true), screen = fakeScreen();
+    process.env.TELEJIBO_DATA_DIR = data;
+    try {
+        loaded.controller.opened(screen);
+        await new Promise(resolve => setImmediate(resolve));
+        assert.equal(screen.message, 'Connection stopped');
+        assert.equal(screen.left, 1, 'the skill closes');
+        assert.equal(loaded.supervisors[0].child, null);
+    } finally { delete process.env.TELEJIBO_DATA_DIR; }
+});
+
+test('the helper supervisor reports a refused spawn instead of throwing', () => {
+    const reasons = [];
+    const s = new Supervisor({appRoot: '/app', dataRoot: '/data', apiFile: '/data/api.json', stateDir: '/data/account', media: true,
+        launch: () => ({command: '/app/bin/telegram-helper', prefix: []}), spawn: () => { throw Error('@be/telejibo needs the run-programs permission to do this'); }});
+    s.on('failure', reason => reasons.push(reason));
+    assert.equal(s.start(), false);
+    assert.deepEqual(reasons, ['helper_start_failed']);
+    assert.equal(s.child, null);
+});

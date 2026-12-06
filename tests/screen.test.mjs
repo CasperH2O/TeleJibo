@@ -320,3 +320,16 @@ test('a start cancelled by quick off and on taps does not turn the button off, a
     assert.deepEqual(calls, [true, false, true, false]);
     f.screen.halt();
 });
+
+test('"video call Anna" while TeleJibo is open looks for Anna, unless a call is under way', () => {
+    const f = fixture();
+    f.screen.open({asr: {text: 'video call Anna'}});
+    assert.equal(f.screen.search.name, 'anna'); assert.equal(f.screen.search.offset, 0, 'the search starts at the first page');
+    assert.deepEqual(f.sent, [{method: 'contacts', offset: 0}]);
+    f.screen.open({asr: {text: 'open telejibo'}});
+    assert.equal(f.sent.length, 1, 'no name, nothing to look for');
+    const busy = fixture(); busy.screen.pendingCall = {user_id: 1, name: 'Alex', outgoing: true};
+    busy.screen.open({asr: {text: 'video call Anna'}});
+    assert.deepEqual(busy.sent, [], 'a call in progress is not disturbed');
+    f.screen.halt(); busy.screen.halt();
+});

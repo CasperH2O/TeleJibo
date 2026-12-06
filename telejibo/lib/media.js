@@ -107,9 +107,16 @@ class RobotMedia extends events.EventEmitter {
         // Without capture, fd 3 stays open and empty and the helper supplies silence.
         var capture = this.options.captureMicrophone !== false;
         if (!capture) note('microphone capture disabled; helper supplies silence');
-        var speaker = spawn('gst-launch-1.0', ['-q','fdsrc','fd=0','blocksize=1920','!',
-            'audio/x-raw,format=S16LE,layout=interleaved,rate=48000,channels=2','!','audioconvert','!','audioresample','!',
-            'alsasink','device=MediaOut','sync=false'], {stdio:['pipe','ignore','pipe']});
+        var speaker;
+        // BEam refuses a program the skill has no run-programs permission for by throwing here.
+        try {
+            speaker = spawn('gst-launch-1.0', ['-q','fdsrc','fd=0','blocksize=1920','!',
+                'audio/x-raw,format=S16LE,layout=interleaved,rate=48000,channels=2','!','audioconvert','!','audioresample','!',
+                'alsasink','device=MediaOut','sync=false'], {stdio:['pipe','ignore','pipe']});
+        } catch (error) {
+            this.log.error('FAILED speaker: ' + why(error));
+            return this.stop().then(function () { throw Error('speaker_start_failed'); });
+        }
         // Writes to a speaker that has just exited fail with EPIPE before its exit arrives.
         speaker.stdin.on('error',function (error) { if (!self.closed) self.fail('speaker pipe: ' + why(error)); });
         this.children = [speaker];
@@ -129,7 +136,7 @@ class RobotMedia extends events.EventEmitter {
         });
         var Photo = this.options.camera || PhotoCamera;
         this.cameraSource = new CallCamera(this.jibo, {destination: helper.stdio[5], log: this.log, stream: this.options.cameraStream,
-            photo: new Photo(this.jibo, {spawn: spawn, log: this.log, timeoutMs: limit})});
+            photo: new Photo(this.jibo, {log: this.log, timeoutMs: limit})});
         this.cameraSource.on('failure', function (error) { if (!self.closed) self.fail('camera: ' + why(error)); });
         this.cameraSource.on('stream', function (bytes, id) { if (self.selfView && self.sendingVideo()) self.selfView.stream(bytes, id); });
         this.cameraSource.on('frame', function (bytes) {

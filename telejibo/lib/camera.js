@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 'use strict';
-// The call's camera. BEam 3.1.9's jibo.media.getCameraStream gives Jibo's camera as a live
+// The call's camera. BEam's jibo.media.getCameraStream (camera permission) gives Jibo's camera as a live
 // 1280x720 VP8 WebM stream from his hardware encoder (about 30 frames a second and 3 Mbit/s). Its bytes go to the helper as they
 // are (HELPER.md, fd 5, `JIWM` records) and into the call without decoding or re-encoding
-// on Jibo. If the stream cannot be had (older BEam, camera in use), decoded preview
+// on Jibo. If the stream cannot be had (camera in use), decoded preview
 // photos (photo-camera.js) are used instead. Nothing is stored.
 // Runs on the robot's Node 6: ES2015 only.
 var EventEmitter = require('events');

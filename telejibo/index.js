@@ -129,15 +129,15 @@ function bindKeyboard(screen) {
     unhook.push(function () { window.removeEventListener('keydown', key); });
 }
 
-// The robot's own load average (Linux); absent elsewhere.
 // Microphone gaps reach the caller as crackle, so each change in the helper's counts is worth
 // one log line (D37). The counts start at zero for each call; `previous` is the last total.
 function microphoneGaps(stats, previous) {
     var underruns = stats.microphone_underruns || 0, dropped = stats.microphone_dropped_frames || 0, count = underruns + dropped;
     return {count: count, line: count && count !== previous ? 'helper microphone: ' + underruns + ' underruns, ' + dropped + ' frames dropped this call' : null};
 }
+// The robot's own load average, for the diagnostics log.
 function loadAverage() {
-    try { return require('fs').readFileSync('/proc/loadavg', 'utf8').split(' ').slice(0, 3).join(' '); } catch (_) { return 'unknown'; }
+    try { return require('os').loadavg().map(function (n) { return n.toFixed(2); }).join(' '); } catch (_) { return 'unknown'; }
 }
 
 var controller = {
@@ -217,6 +217,7 @@ var controller = {
         // If the background script already runs the helper, this tells the screen at once
         // where sign-in stands and of a call that is ringing.
         session.attach(mine);
+        // 'failed' needs no handling here: the helper's 'failure' event has already shown "stopped" and closed the screen.
         var started = session.start({appRoot: appRoot, Supervisor: Supervisor, log: screen.log});
         if (started === 'setup') { session.detach(mine); listener = null; screen.state = 'setup'; screen.render(); return; }
         bindKeyboard(screen);

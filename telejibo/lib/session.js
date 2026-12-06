@@ -42,7 +42,8 @@ function create() {
             try { return !!this.dataRoot && fs.readdirSync(path.join(this.dataRoot, 'account')).length > 0; } catch (_) { return false; }
         },
         // Starts the helper unless it runs already. options: appRoot, Supervisor, log.
-        // Returns 'running', or 'setup' when the app's Telegram key is missing.
+        // Returns 'running', 'setup' when the app's Telegram key is missing, or 'failed' when the helper
+        // could not be started (its 'failure' event has then already reached the listeners).
         start: function (options) {
             if (this.running()) return 'running';
             var self = this, apiFile;

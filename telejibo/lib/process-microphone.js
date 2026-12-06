@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 'use strict';
-// The live microphone for a call on the robot: `arecord` on ALSA `default` (BEam 3.1.9 gives
+// The live microphone for a call on the robot: `arecord` on ALSA `default` (BEam gives
 // skills the audio service's processed voice there) in a child process, mono S16LE 48 kHz in
 // 10 ms periods, written to the helper as S16LE stereo 48 kHz (HELPER.md, fd 3). Steady
 // small periods keep the helper's jitter buffer short; an ALSA failure ends only the child (D37).

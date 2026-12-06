@@ -1,8 +1,26 @@
 {
   "name": "TeleJibo",
-  "version": "0.2.8",
-  "supported": "3.1.9",
+  "version": "0.2.9",
+  "supported": "3.2.0",
   "type": "skill",
+  "permissions": [
+    "microphone",
+    "camera",
+    "background",
+    "jibo-apis",
+    "run-programs"
+  ],
+  "phrases": [
+    "telejibo",
+    "tele jibo",
+    "telly jibo",
+    "open telejibo",
+    "open tele jibo",
+    "video call",
+    "make a video call",
+    "video call {name}",
+    "make a video call to {name}"
+  ],
   "themes": false,
   "buttonColor": "#3765AB #1A2563"
 }

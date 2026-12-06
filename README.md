@@ -6,16 +6,16 @@ tracking that follows you as you move. Link your account by scanning a code,
 then tap a contact to call, ask Jibo to call someone by name, or answer a
 friend, even while TeleJibo is closed if you switch that on.
 
-TeleJibo 0.2 needs BEam 3.1.9 or newer.
+TeleJibo needs BEam 3.2.0 or newer.
 
 ![TeleJibo contact list and video call, illustrated with fictional demo contacts](banner.png)
 
 ## Using it
 
-1. Install **TeleJibo** from BEacon's **Store → Skills** (or **⋮ → Upload Skill
+1. Install **TeleJibo** from BEacon's **Store → Skills** (or **⋮ → Upload
    ZIP** with a release's `TeleJibo.zip`). It becomes the first button in the
-   main menu. A voice launch rule ("Hey Jibo, open TeleJibo") is included but
-   not yet tested.
+   main menu. You can also say "Hey Jibo, open TeleJibo" or "Hey Jibo, video
+   call" (voice launch has not been tested on a robot yet).
 2. Open it. Jibo shows a code: on your phone open Telegram, go to **Settings →
    Devices → Link Desktop Device** and scan it. Accounts with a two-step
    password are asked for it on Jibo's keyboard.
@@ -53,14 +53,36 @@ available, TeleJibo falls back to slower preview pictures.
 
 ## Privacy
 
-TeleJibo runs on the robot and talks only to Telegram. Your session is stored
-encrypted in Jibo's private storage
-(`/opt/jibo/Knowledge/beacon/custom-skills/telejibo/account`) and is removed by
-**Sign out**. Your settings are in `settings.json` in the same folder; TeleJibo
-writes nowhere else. Calls are not recorded. The camera, microphone and speaker
-are opened only to prepare or run a call, never in the background: with
-**Background** on, only the Telegram connection stays up, and nothing is
+TeleJibo runs on the robot and connects to Telegram. Your session is stored
+encrypted in the skill's own folder of Jibo's storage
+(`/opt/jibo/Knowledge/telejibo/account`) and is removed by **Sign out**. Your
+settings are in `settings.json` in `/opt/jibo/Knowledge/telejibo`, next to `account`;
+TeleJibo writes nowhere else. TeleJibo 0.2.8 and older kept the session elsewhere
+(`/opt/jibo/Knowledge/beacon/custom-skills/telejibo`): sign in again, remove the old
+TeleJibo entry under Telegram **Settings → Devices**, and delete that old folder if you like.
+Calls are not recorded. Like Telegram's own apps, a call may connect straight to
+the other person's device, which then sees your robot's network address; the
+**Calls** privacy setting in Telegram controls that. The camera, microphone and
+speaker are opened only to prepare or run a call, never in the background: with
+**Ring when closed** on, only the Telegram connection stays up, and nothing is
 captured until you answer. Jibo listens for a spoken answer only while a
-question is on screen (an incoming call, or "Video call?"). Like every BEacon
-custom skill, TeleJibo runs code on your robot; install it only from a source
-you trust.
+question is on screen (an incoming call, or "Video call?"); spoken answers and
+launch phrases go through Jibo's normal speech recognition.
+
+## Permissions
+
+BEacon asks you to agree to these when you install TeleJibo:
+
+- **Microphone**: your voice in calls, and spoken answers such as yes, no, answer
+  and decline, only while TeleJibo is open.
+- **Camera**: your video in calls, and the small picture of yourself, only while
+  TeleJibo is open.
+- **Background**: the **Ring when closed** setting, so an incoming call can open
+  TeleJibo.
+- **Run programs**: TeleJibo's bundled Telegram program (built from TDLib and
+  tgcalls; its source is in this repository) and Jibo's own `arecord` and
+  `gst-launch` for call sound. Jibo's browser cannot make Telegram calls itself.
+  BEacon describes this permission as full access; install TeleJibo only from a
+  source you trust.
+- **Jibo's own services**: the preview-picture fallback, which asks the robot's
+  media service for pictures when the live camera stream is not available.

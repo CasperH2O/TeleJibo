@@ -1,6 +1,6 @@
 {
   "name": "@be/telejibo",
-  "version": "0.2.8",
+  "version": "0.2.9",
   "description": "Bring your Telegram video calls to Jibo. Tap a contact, answer a friend, and let Jibo follow your face. Unofficial.",
   "main": "index.js",
   "config": {
@@ -10,7 +10,6 @@
     "main": "index.html",
     "background": "background.js",
     "type": "asset-pack",
-    "launchRule": "launch.rule",
     "prompt": "TeleJibo",
     "display-name": "telejibo"
   },

@@ -10,8 +10,9 @@ var createLog = require('./log');
 var EVENTS = ['helper', 'authorization', 'contacts', 'avatar', 'call', 'media', 'media_stats', 'camera', 'status', 'error', 'signed_out'];
 var LOADER = '/lib/ld-linux-armhf.so.3';
 
-// BEacon writes package files without execute permission. Grant it to our own helper; if
-// the file system refuses, start it through the dynamic loader, which only needs to read it.
+// BEacon writes package files without execute permission. Try to grant it to our own helper;
+// BEam 3.2.0 refuses that write (the package folder is not the skill's own section), so there
+// the normal start is through the dynamic loader, which only needs to read the file (D45).
 function launch(appRoot, options) {
     options = options || {};
     var file = options.fs || fs, bin = path.join(appRoot, 'bin'), executable = path.join(bin, 'telegram-helper');
@@ -39,11 +40,14 @@ class Supervisor extends events.EventEmitter {
         var args = spec.prefix.concat(['--api-file', options.apiFile, '--state-dir', options.stateDir, '--require-heartbeat']);
         if (options.media) args.push('--pipe-media');
         var spawn = options.spawn || childProcess.spawn;
-        this.child = spawn(spec.command, args, {cwd: options.dataRoot,
-            env: {HOME: options.dataRoot, PATH: '/usr/bin:/bin', LANG: 'C', LD_LIBRARY_PATH: path.join(options.appRoot, 'bin')},
-            stdio: options.media ? ['pipe', 'pipe', 'pipe', 'pipe', 'pipe', 'pipe', 'pipe'] : ['pipe', 'pipe', 'pipe']});
+        // BEam refuses a program the skill has no run-programs permission for by throwing here.
+        try {
+            this.child = spawn(spec.command, args, {cwd: options.dataRoot,
+                env: {HOME: options.dataRoot, PATH: '/usr/bin:/bin', LANG: 'C', LD_LIBRARY_PATH: path.join(options.appRoot, 'bin')},
+                stdio: options.media ? ['pipe', 'pipe', 'pipe', 'pipe', 'pipe', 'pipe', 'pipe'] : ['pipe', 'pipe', 'pipe']});
+        } catch (error) { this.child = null; this.log.error('helper_start_failed: ' + (error && error.message || error)); this.emit('failure', 'helper_start_failed'); return false; }
         var child = this.child;
-        this.log.info('started; media pipes', child.stdio ? child.stdio.length : 'unavailable');
+        this.log.info('started via ' + (spec.prefix.length ? 'the dynamic loader' : 'the file itself') + '; media pipes', child.stdio ? child.stdio.length : 'unavailable');
         child.stdin.on('error', function () { self.fail('helper_input_failed'); });
         // Media pipes outlive each call's RobotMedia: writes still queued when the helper
         // exits fail with EPIPE, which must not become an uncaught error.

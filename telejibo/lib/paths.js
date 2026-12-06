@@ -1,15 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 'use strict';
 // Private data outside the installed package, so it survives skill updates, BEam OTAs and
-// restarts (BEacon keeps custom skill state under Knowledge/beacon on the robot and under
-// /tmp/beam-beacon in development checkouts and the simulator).
+// restarts. It lives in the skill's own section of the Knowledge base, which BEam 3.2.0 lets a
+// skill read and write without any permission (D45). BEacon's Settings would write its own
+// settings.json here, so TeleJibo declares no manifest settings (D45).
 var fs = require('fs'), path = require('path');
 
 var NAME = 'telejibo';
-function onRobot() { return fs.existsSync('/opt/jibo/Jibo/Skills'); }
 function dataRoot() {
     if (process.env.TELEJIBO_DATA_DIR) return path.resolve(process.env.TELEJIBO_DATA_DIR);
-    return onRobot() ? '/opt/jibo/Knowledge/beacon/custom-skills/' + NAME : '/tmp/beam-beacon/custom-skills/' + NAME;
+    return '/opt/jibo/Knowledge/' + NAME;
 }
 // mkdir -p with private (0700) directories; an existing non-directory is an error.
 function ensureDirectory(dir) {
@@ -20,4 +20,4 @@ function ensureDirectory(dir) {
     }
     return dir;
 }
-module.exports = {NAME: NAME, onRobot: onRobot, dataRoot: dataRoot, ensureDirectory: ensureDirectory};
+module.exports = {NAME: NAME, dataRoot: dataRoot, ensureDirectory: ensureDirectory};

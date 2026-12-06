@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 'use strict';
-// The live microphone for a call, from BEam 3.1.9's jibo.media.getUserMedia({audio: true}).
+// The live microphone for a call, from BEam's jibo.media.getUserMedia({audio: true}).
 // Jibo keeps listening for "Hey Jibo" alongside it. The track's samples are read in the
 // page and written to the helper as S16LE stereo 48 kHz (HELPER.md, fd 3). Nothing is
 // recorded or stored, and no ALSA device, mixer or listening mode is touched.

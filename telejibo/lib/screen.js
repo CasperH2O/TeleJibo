@@ -60,7 +60,7 @@ module.exports = function createScreen(jibo, BeSkill, controller, qrFactory) {
         moving() { return !!(this.dragging || this.animation || this.turning); }
         // result: what opened the skill. "Hey Jibo, video call Anna" carries the name.
         open(result) {
-            if (this.view) return;
+            if (this.view) { this.again(result); return; }
             this.closing = null; this.state = 'starting'; this.message = '';
             this.dropSearch(); this.spoken = voice.callee(result && result.asr && result.asr.text); this.confirm = null; this.notice = '';
             var self = this, views = jibo.face.views;
@@ -72,6 +72,17 @@ module.exports = function createScreen(jibo, BeSkill, controller, qrFactory) {
             views.changeView({addView: this.view, transitionOpen: views.TRANSITION.IN, transitionClose: views.TRANSITION.OUT},
                 function () { controller.opened(self); self.render(); },
                 function () { self.leave(); }, function () { self.decorate(); self.render(); });
+        }
+        // "Hey Jibo, video call Anna" while TeleJibo is already open: look for Anna. Only the contacts
+        // screen takes it; sign-in, settings and a call in any stage ignore it.
+        again(result) {
+            var name = voice.callee(result && result.asr && result.asr.text);
+            if (!name || this.state !== 'ready' || this.call || this.pendingCall || this.preparing || this.closing || this.leaving) return;
+            this.dropSearch(); this.confirm = null; this.notice = '';
+            // Own search from page 0, so a page the person had swiped to cannot start it later on.
+            this.search = {name: name, best: null, pages: 0, offset: 0, timer: null, last: null};
+            if (!controller.send({method: 'contacts', offset: 0})) { this.dropSearch(); this.notice = T.retry; }
+            this.render();
         }
         leave() {
             if (this.leaving) return;

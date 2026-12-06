@@ -178,3 +178,15 @@ test('media: the self view runs only while the camera sends and the person wants
         await media.stop();
     } finally { globalThis.document = saved; }
 });
+
+test('media: a refused speaker program ends the start cleanly with speaker_start_failed', async () => {
+    const pipe = () => Object.assign(new EventEmitter(), {writableLength: 0, write: () => true});
+    const helper = {stdio: [null, null, null, pipe(), pipe(), pipe(), pipe()]};
+    class Photo extends EventEmitter { start() { return Promise.resolve(); } stop() { return Promise.resolve(); } }
+    const saved = globalThis.document; globalThis.document = page().host.document;
+    try {
+        const media = new RobotMedia({media: {}}, {spawn: () => { throw Error('@be/telejibo needs the run-programs permission to do this'); }, camera: Photo, selfView: true});
+        await assert.rejects(media.start(helper), /speaker_start_failed/);
+        assert.equal(media.closed, true);
+    } finally { globalThis.document = saved; }
+});

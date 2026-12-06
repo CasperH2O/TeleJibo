@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 'use strict';
-// TeleJibo's background script (BEam 3.1.9, `jibo.background` in package.json). BEam
+// TeleJibo's background script (BEam's `jibo.background` in package.json, with the `background` permission). BEam
 // starts it when Jibo boots and after an install or update, with no screen.
 //
 // It does something only when the person switched on "Background calls" in TeleJibo's
