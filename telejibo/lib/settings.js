@@ -9,7 +9,7 @@ var ORIENTATIONS = ['auto', 'landscape', 'portrait'];
 var DEFAULTS = {
     background: false,      // keep Telegram connected while the skill is closed, to ring for calls
     orientation: 'auto',    // call layout: follow the incoming video, or always one shape
-    diagnostics: false,     // log load figures during calls (set by hand; there is no button)
+    diagnostics: false,     // log load figures and self view counters during calls (D42; set by hand, no button)
     lookRaise: 4            // cm above the tracked head position that "Look at me" aims at (by hand, D38)
 };
 var LOOK_RAISE_LIMIT = 30;

@@ -71,7 +71,7 @@ function prepareMedia() {
     if (media) return releaseMedia().then(prepareMedia);
     var supervisor = helper();
     if (!supervisor || !supervisor.child) { log.error('media: no helper is running, so there is nothing to attach the devices to'); return Promise.reject(Error('media_unavailable')); }
-    var current = media = new RobotMedia(jibo, {log: skill && skill.log, captureMicrophone: controller.microphoneEnabled, selfView: true});
+    var current = media = new RobotMedia(jibo, {log: skill && skill.log, captureMicrophone: controller.microphoneEnabled, selfView: true, diagnostics: !!controller.settings.diagnostics});
     current.on('video', function (canvas) { if (skill) skill.videoFrame(canvas); });
     current.on('self', function (canvas) { if (skill && skill.selfFrame) skill.selfFrame(canvas); });
     current.on('unavailable', function () {

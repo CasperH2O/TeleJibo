@@ -64,6 +64,7 @@ class RobotMedia extends events.EventEmitter {
     // the helper's pipe is full.
     outSummary() {
         var o = this.out, stream = this.helper && this.helper.stdio && this.helper.stdio[5];
+        if (this.options.diagnostics && this.selfView && this.selfView.summary) this.log.info(this.selfView.summary());
         var live = this.cameraSource && this.cameraSource.summary && this.cameraSource.summary();
         if (live) { this.log.debug(live); return; }
         this.log.debug('camera out: ' + o.sent + ' frames sent, ' + o.skipped + ' skipped (helper pipe full), ' + o.frames +

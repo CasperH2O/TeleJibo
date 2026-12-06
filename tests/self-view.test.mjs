@@ -71,6 +71,61 @@ test('self view: it stays live, lets go of old video, and starts over for a new 
     assert.equal(p.sources.length, 2, 'nothing after stop');
 });
 
+test('self view: counters say how the paint timer, the decoder and the catch-up seeks behaved, and reset after being read', () => {
+    const p = page(); let now = 1000;
+    p.host.performance = {now: () => now};
+    const view = new SelfView(p.host, () => { now += 3; });
+    try {
+        view.stream(Buffer.from([1]), 1); p.sources[0].open();
+        const video = p.videos[0], buffer = p.sources[0].buffers[0];
+        video.ranges = [[0, 12]]; video.currentTime = 2; view.stream(Buffer.from([2]), 1); buffer.done();
+        view.paint();                                                   // not ready: nothing drawn
+        Object.assign(video, {readyState: 4, videoWidth: 1280, videoHeight: 720, getVideoPlaybackQuality: () => ({totalVideoFrames: 10, droppedVideoFrames: 1})});
+        now += 125; view.paint();                                       // a new picture
+        now += 400; view.paint();                                       // the same picture again, after a late tick
+        const line = view.summary();
+        assert.match(line, /3 paint ticks \(longest gap 403 ms, 1 late\), 2 drawn, 1 repeated, 1 not ready; decoder 10 frames, 1 dropped; 1 seeks, 1 removes, 1 opens, 0 failures/);
+        assert.match(line, /draw 3\.0 ms average, 3\.0 max; stream lag 10\.00 s average, 10\.00 max/);
+        const next = view.summary();
+        assert.match(next, /0 paint ticks .* 0 drawn, 0 repeated, 0 not ready; decoder 0 frames, 0 dropped; 0 seeks/);
+    } finally { view.stop(); }
+});
+
+test('self view: decoder counts add up across a stream restart and say n/a without the decoder count', () => {
+    const p = page(), view = new SelfView(p.host, () => {});
+    try {
+        view.stream(Buffer.from([1]), 1); p.sources[0].open();
+        Object.assign(p.videos[0], {readyState: 4, videoWidth: 1280, videoHeight: 720, getVideoPlaybackQuality: () => ({totalVideoFrames: 60, droppedVideoFrames: 2})});
+        view.paint();
+        p.videos[0].getVideoPlaybackQuality = () => ({totalVideoFrames: 70, droppedVideoFrames: 3}); view.paint();
+        view.stream(Buffer.from([2]), 2); p.sources[1].open();          // a new stream: a new <video> counting from zero
+        Object.assign(p.videos[1], {readyState: 4, videoWidth: 1280, videoHeight: 720, getVideoPlaybackQuality: () => ({totalVideoFrames: 20, droppedVideoFrames: 1})});
+        view.paint();
+        assert.match(view.summary(), /decoder 90 frames, 4 dropped; .* 2 opens/);
+        delete p.videos[1].getVideoPlaybackQuality; view.paint();
+        assert.match(view.summary(), /n\/a repeated, 0 not ready; decoder n\/a;/);
+    } finally { view.stop(); }
+});
+
+test('media: the self view line is logged with the camera lines only when diagnostics is on', async () => {
+    for (const diagnostics of [false, true]) {
+        const lines = [], p = page(), pipe = () => Object.assign(new EventEmitter(), {writableLength: 0, write: () => true});
+        const helper = {stdio: [null, null, null, pipe(), pipe(), pipe(), pipe()]};
+        const child = () => Object.assign(new EventEmitter(), {exitCode: null, stderr: new EventEmitter(), stdin: pipe(), kill() { this.exitCode = 0; setImmediate(() => this.emit('close', 0)); }});
+        class Photo extends EventEmitter { start() { return Promise.resolve(); } stop() { return Promise.resolve(); } }
+        class Microphone extends EventEmitter { start() { return Promise.resolve(); } stop() { return Promise.resolve(); } }
+        const logger = {debug() {}, warn() {}, error() {}, info: m => lines.push(m)};
+        const saved = globalThis.document; globalThis.document = p.host.document;
+        try {
+            const media = new RobotMedia({media: {}}, {spawn: child, camera: Photo, microphone: Microphone, selfView: true, page: p.host, log: logger, diagnostics});
+            await media.start(helper); media.setCallActive(true); media.setCamera(true); await media.cameraTransition;
+            media.outSummary();
+            assert.equal(lines.some(l => /self view: /.test(l)), diagnostics);
+            await media.stop();
+        } finally { globalThis.document = saved; }
+    }
+});
+
 test('self view: after an overflow or a decoder error it waits for the next stream, never reopening mid-stream', () => {
     const p = page(), view = new SelfView(p.host, () => {});
     view.stream(Buffer.alloc(5 * 1024 * 1024), 1);
