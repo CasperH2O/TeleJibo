@@ -34,6 +34,25 @@ test('every control sits inside the round-cornered safe area', () => {
     assert.equal(h.y, layout.screen.width - h.x - h.size, 'as far from the top as from the right');
 });
 
+test('the self view is 16:9 on the caller\'s picture: bottom right in landscape, centred above the safe edge in portrait, clear of every control', () => {
+    const v = layout.selfView, l = layout.landscape, p = layout.portrait, s = layout.screen;
+    for (const mode of ['portrait', 'landscape']) assert.ok(Math.abs(v[mode].width / v[mode].height - 16 / 9) < 0.01, mode + ' keeps the camera\'s shape');
+    const gap = Math.round(v.landscape.width * layout.selfGap);
+    assert.equal(l.video.x + l.video.width - (v.landscape.x + v.landscape.width), gap, 'landscape: right gap');
+    assert.equal(l.video.y + l.video.height - (v.landscape.y + v.landscape.height), gap, 'landscape: bottom gap, the same');
+    assert.ok(Math.abs((v.portrait.x - p.video.x) - (p.video.x + p.video.width - v.portrait.x - v.portrait.width)) <= 1, 'portrait: centred across the picture');
+    assert.deepEqual(v.landscape, {x: 863, y: 370, width: 208, height: 117}, 'the values of D44');
+    assert.deepEqual(v.portrait, {x: 115, y: 569, width: 176, height: 99}, 'the values of D44');
+    assert.equal(v.portrait.y + v.portrait.height, s.height - s.margin, 'portrait: bottom edge on the safe area');
+    const chip = l.chip, covers = (a, b) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+    for (const mode of ['portrait', 'landscape']) {
+        const box = (mode === 'portrait' ? p : l).video, t = v[mode];
+        assert.ok(t.x >= box.x && t.y >= box.y && t.x + t.width <= box.x + box.width && t.y + t.height <= box.y + box.height, mode + ': inside the caller\'s picture');
+        layout.callButtons.forEach((name, i) => { const b = layout.rowButton(mode, i); assert.ok(!covers(t, {x: b.x, y: b.y, width: b.size, height: b.size}), mode + ' ' + name); });
+    }
+    assert.ok(!covers(v.landscape, {x: chip.x, y: chip.y, width: chip.maxWidth, height: chip.height}), 'not on the name chip, even at its widest');
+});
+
 test('controls are at least the 64 px touch floor and contact tiles match the stock 330 px tile', () => {
     for (const mode of ['portrait', 'landscape']) for (let i = 0; i < layout.callButtons.length; ++i) assert.ok(layout.rowButton(mode, i).size >= 64);
     assert.ok(layout.header.settings.size >= 64);

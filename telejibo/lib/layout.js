@@ -90,9 +90,24 @@ var landscape = {
     chip: {x: 216, y: 440, height: 52, padding: 18, size: 36, maxWidth: 560},
     row: {y: 540, button: 120, gap: 40}
 };
-// The own-camera picture: a 16:9 tile in a corner of the caller's video. A tap hides it.
-// Portrait: bottom left, 68 px in from both edges, which keeps it clear of the rounded corner.
-var selfView = {portrait: {x: 68, y: 553, width: 176, height: 99}, landscape: {x: 860, y: 64, width: 208, height: 117}};
+// The own-camera picture: a 16:9 tile on the caller's video, placed from the video's box so the
+// gaps follow the tile's size (D44). A tap hides it.
+// Landscape: bottom right of the video; the right and bottom gaps are `selfGap` times the tile's width.
+// Portrait: centred across the video, its bottom edge on the safe area's.
+var selfSize = {portrait: 176, landscape: 208}, selfGap = 0.08;
+function selfRect(mode) {
+    var width = selfSize[mode], height = Math.round(width * 9 / 16), box = (mode === 'portrait' ? portrait : landscape).video, x, y;
+    if (mode === 'portrait') {
+        x = box.x + Math.round((box.width - width) / 2);
+        y = screen.height - screen.margin - height;
+    } else {
+        var gap = Math.round(width * selfGap);
+        x = box.x + box.width - gap - width;
+        y = box.y + box.height - gap - height;
+    }
+    return {x: x, y: y, width: width, height: height};
+}
+var selfView = {portrait: selfRect('portrait'), landscape: selfRect('landscape')};
 var callButtons = ['mute', 'camera', 'tracking', 'hangup', 'orientation'];
 
 var qr = {
@@ -234,7 +249,7 @@ function safe(rect) {
 
 module.exports = {
     color: color, buttons: buttons, tones: tones, font: font, screen: screen, text: text, header: header, contacts: contacts,
-    message: message, incoming: incoming, portrait: portrait, landscape: landscape, callButtons: callButtons, selfView: selfView, qr: qr,
+    message: message, incoming: incoming, portrait: portrait, landscape: landscape, callButtons: callButtons, selfView: selfView, selfGap: selfGap, qr: qr,
     settings: settings, password: password, waiting: waiting, ACTION_BUTTON: ACTION_BUTTON,
     actionScale: actionScale, slot: slot, pages: pages, pageOf: pageOf, counter: counter, neighbours: neighbours, pager: pager,
     drag: drag, release: release, spring: spring, fit: fit, initials: initials, tone: tone, status: status, duration: duration,
