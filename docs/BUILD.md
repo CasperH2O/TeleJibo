@@ -36,12 +36,13 @@ that record, or one built from older helper source than the tree it packages.
 ## Artwork
 
 ```sh
-python3 tools/make-art.py            # icon.png, telejibo/resources/icons/*.png
+python3 tools/make-art.py            # telejibo/resources/icons/*.png
 ```
 
-Deterministic; commit the PNGs it writes. The store's `banner.png` is a separate
-composition of the contact list and a demo video call, with fictional contacts.
-Keep its 16:9 aspect ratio for the Store's banner crop.
+The script renders the in-skill icons deterministically. The store and menu
+artwork is checked in at the repository root. Keep `icon.png` at 330 × 330 with
+a transparent background so BEacon can show its tile gradient. Keep `banner.png`
+at 1600 × 900 and under 2 MB.
 
 ## Package
 

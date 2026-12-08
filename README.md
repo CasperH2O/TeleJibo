@@ -8,7 +8,7 @@ friend, even while TeleJibo is closed if you switch that on.
 
 TeleJibo needs BEam 3.2.0 or newer.
 
-![TeleJibo contact list and video call, illustrated with fictional demo contacts](banner.png)
+![TeleJibo banner showing a video call on Jibo’s face](banner.png)
 
 ## Using it
 

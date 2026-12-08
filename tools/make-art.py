@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
-"""Render TeleJibo's artwork in the classic Jibo icon style, with no dependencies.
+"""Render TeleJibo's in-skill artwork in the classic Jibo icon style, with no dependencies.
 
 Classic glyphs are flat white with a little dark-navy detail and a soft long shadow cast
 toward the lower right (jibo-ui-classic tokens, iconography.style). Writes:
 
-  icon.png                              330x330 store and main-menu glyph (BEacon tints the tile)
   telejibo/resources/icons/video.png    265x265 action-button icon (camera toggle)
   telejibo/resources/icons/settings.png 265x265 action-button icon (settings)
   telejibo/resources/icons/rotate.png   265x265 action-button icon (video orientation: automatic)
@@ -228,13 +227,9 @@ def main():
     only = set(sys.argv[1:])
     def wanted(name):
         return not only or name in only
-    # Centre the camera's solid silhouette, excluding its decorative shadow.
-    # Its asymmetric lens puts the area centroid at (11.18, 12) in glyph units.
-    glyph = icon(330, 330, camera(), 196, (165, 165), 62, anchor=(11.18, 12))
-    if wanted('icon'):
-        write('icon.png', 330, 330, glyph)
     # Action icons: about 130 px drawing box on the stock 265 px canvas.
     if wanted('video'):
+        # Centre the camera's solid silhouette, excluding the decorative shadow.
         write('telejibo/resources/icons/video.png', 265, 265, icon(265, 265, camera(), 138, (132.5, 132.5), 58, anchor=(11.18, 12)))
     if wanted('settings'):
         write('telejibo/resources/icons/settings.png', 265, 265, icon(265, 265, cog(), 128, (132, 132), 60))
