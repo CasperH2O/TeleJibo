@@ -22,6 +22,13 @@ var ORIENTATION_ICON = {auto: OWN_ICON('rotate'), landscape: OWN_ICON('landscape
 // ms to wait for a contacts page's names before judging what has come.
 var PAGE_WAIT = 5000;
 function capital(value) { return value.charAt(0).toUpperCase() + value.slice(1); }
+function callFailure(value) {
+    if (value.discard_reason === 'declined_or_busy') return T.callDeclined;
+    if (value.discard_reason === 'missed') return T.callMissed;
+    if (value.discard_reason === 'disconnected') return T.callDisconnected;
+    if (value.code === 4005000) return T.callTimedOut;
+    return T.callNotConnected;
+}
 
 module.exports = function createScreen(jibo, BeSkill, controller, qrFactory) {
     var microphoneEnabled = controller.microphoneEnabled !== false;
@@ -36,6 +43,7 @@ module.exports = function createScreen(jibo, BeSkill, controller, qrFactory) {
             this.message = ''; this.muted = !microphoneEnabled; this.camera = false; this.tracking = false; this.qr = null; this.closing = null;
             this.mediaState = 'connecting'; this.screen = null; this.callStarted = 0; this.clock = null; this.preparing = false;
             this.pendingCall = null; this.preparation = null; this.canceling = false; this.outgoingRequest = false;
+            this.dialContact = null; this.failedCall = null;
             this.callTone = new CallTone(jibo, this.diagnostics);
             // An incoming call rings until it is answered, declined or gone.
             this.ringTone = new CallTone(jibo, this.diagnostics, {src: 'jibo-anim-db-animations://audio/device/ds_double_pulse_01.m4a', volume: 0.7});
@@ -79,7 +87,7 @@ module.exports = function createScreen(jibo, BeSkill, controller, qrFactory) {
         // screen takes it; sign-in, settings and a call in any stage ignore it.
         again(result) {
             var name = voice.callee(result && result.asr && result.asr.text);
-            if (!name || this.state !== 'ready' || this.call || this.pendingCall || this.preparing || this.closing || this.leaving) return;
+            if (!name || this.state !== 'ready' || this.call || this.pendingCall || this.preparing || this.failedCall || this.closing || this.leaving) return;
             this.dropSearch(); this.confirm = null; this.notice = '';
             // Own search from page 0, so a page the person had swiped to cannot start it later on.
             this.search = {name: name, best: null, pages: 0, offset: 0, timer: null, last: null};
@@ -102,31 +110,57 @@ module.exports = function createScreen(jibo, BeSkill, controller, qrFactory) {
             this.preparing = true; this.render();
             return controller.prepareMedia().then(function () {
                 if (self.preparation !== attempt || self.closing) return;
+                if (self.leaving) { self.releasePreparation(); return; }
                 self.preparation = null; self.preparing = false;
                 if (self.pendingCall === target || self.call && self.call.call_id === target.call_id) go();
                 else self.releasePreparation();
                 self.render();
             }, function (error) {
                 if (self.preparation !== attempt) return;
+                if (self.leaving) { self.releasePreparation(); return; }
                 self.diagnostics.error('call preparation failed: ' + (error && (error.code || error.message) || error));
+                self.failDial(T.mediaUnavailable);
                 self.cancelCall();
             });
         }
         dial(contact) {
-            if (!contact || !contact.available || this.call || this.pendingCall || this.outgoingRequest || this.closing) return;
+            if (!contact || !contact.available || this.call || this.pendingCall || this.outgoingRequest || this.closing || this.leaving) return;
             this.message = ''; this.canceling = false; this.missed = null; this.notice = ''; this.confirm = null;
+            this.dialContact = contact; this.failedCall = null;
             var self = this, pending = this.pendingCall = {user_id: contact.id, name: contact.name, outgoing: true};
             this.disposeVideo();
             return this.prepareCall(pending, function () {
                 self.outgoingRequest = controller.send({method: 'call.start', user_id: contact.id});
                 if (!self.outgoingRequest) {
+                    self.failDial(T.callNotConnected);
                     self.pendingCall = null; self.releasePreparation();
                 }
             });
         }
+        failDial(message) {
+            if (this.dialContact) this.failedCall = {contact: this.dialContact, message: message};
+            this.dialContact = null;
+        }
+        mediaLost() {
+            this.failDial(T.mediaUnavailable);
+            this.cancelCall();
+        }
+        clearCall() {
+            this.call = null; this.callStarted = 0; this.disposeVideo();
+            this.tracking = false; controller.setTracking(false);
+        }
+        clearAuthorization() {
+            if (this.call || this.pendingCall || this.preparing || this.outgoingRequest) {
+                this.releasePreparation();
+                this.clearCall();
+            }
+            this.pendingCall = null; this.outgoingRequest = false; this.canceling = false;
+            this.dialContact = null; this.failedCall = null;
+        }
         cancelCall() {
             if (this.confirm && !this.call && !this.pendingCall) { this.confirm = null; this.render(); return; }
             if (this.canceling) return;
+            this.dialContact = null;
             this.canceling = !!(this.call || this.outgoingRequest);
             this.callTone.stop();
             if (this.canceling) controller.hangup(this.call ? this.call.call_id : undefined);
@@ -140,16 +174,22 @@ module.exports = function createScreen(jibo, BeSkill, controller, qrFactory) {
             if (value.event === 'authorization') {
                 this.state = value.state; this.qr = value.state === 'qr' ? value.link : null; this.password = '';
                 if (value.state === 'ready') controller.send({method: 'contacts', offset: 0});
+                else this.clearAuthorization();
             } else if (value.event === 'contacts') { this.turned(value); this.found(value); }
             else if (value.event === 'avatar') { this.avatar(value.user_id, value.jpeg); return; }
-            else if (value.event === 'media') this.mediaState = value.state;
+            else if (value.event === 'media' && this.call && !this.canceling) {
+                this.mediaState = value.state;
+                if (value.state === 'established') this.dialContact = null;
+                else if (value.state === 'failed') this.failDial(T.callDisconnected);
+            }
             else if (value.event === 'call') {
+                var ended = value.state === 'callStateDiscarded' || value.state === 'callStateError';
                 // A canceled local dial may still produce a late Telegram call.
-                if (this.canceling && (value.outgoing || this.call && this.call.call_id === value.call_id) &&
-                    value.state !== 'callStateDiscarded' && value.state !== 'callStateError') return;
+                if (this.canceling && (value.outgoing || this.call && this.call.call_id === value.call_id) && !ended) return;
                 this.outgoingRequest = false;
                 if (this.pendingCall && this.preparing) this.releasePreparation();
                 this.pendingCall = null;
+                if (!value.outgoing && !ended) { this.dialContact = null; this.failedCall = null; }
                 // Each call starts with the configured microphone state and, once it is up, the
                 // camera on too; the person can switch it off. A new call never shows the previous
                 // call's last video frame.
@@ -164,25 +204,27 @@ module.exports = function createScreen(jibo, BeSkill, controller, qrFactory) {
                     // Jibo's head follows the person in front of it during the call; the button turns it off.
                     this.look(true, 'default');
                 }
-                if (['callStateDiscarded', 'callStateError'].indexOf(value.state) >= 0) {
+                if (ended) {
+                    if (value.outgoing && !this.canceling) this.failDial(callFailure(value));
                     if (this.preparing) this.releasePreparation();
                     this.canceling = false;
-                    this.call = null; this.callStarted = 0; this.disposeVideo();
-                    // Always, not only when the button shows on: a stale answer may have turned it off.
-                    this.tracking = false; controller.setTracking(false);
+                    this.clearCall();
                 }
             } else if (value.event === 'error') {
-                if (this.pendingCall || this.preparing) { this.pendingCall = null; this.releasePreparation(); }
-                this.callTone.stop();
-                this.outgoingRequest = false;
-                if (this.call && this.call.outgoing && !this.callStarted) this.cancelCall();
-                if (!this.call) this.canceling = false;
-                this.message = this.call ? T.retry : '';
-                // A contacts page that failed ends a search by name; it would wait for good otherwise.
-                if (this.search || this.spoken) { this.dropSearch(); this.notice = T.retry; }
-                if (this.turning) this.settle(0);
+                if (value.operation === 'create_call' && this.outgoingRequest) {
+                    this.failDial(value.reason === 'contact_unavailable' ? T.callUnavailable : callFailure(value));
+                    this.outgoingRequest = false; this.canceling = false;
+                    this.pendingCall = null; this.releasePreparation();
+                } else if (value.operation === 'accept_call' && this.call && !this.call.outgoing && !this.callStarted) {
+                    this.cancelCall();
+                } else if (value.operation === 'media_start') {
+                    this.failDial(T.mediaUnavailable);
+                } else if (value.operation === 'contacts') {
+                    if (this.search || this.spoken) { this.dropSearch(); this.notice = T.retry; }
+                    if (this.turning) this.settle(0);
+                }
             }
-            else if (value.event === 'signed_out') { this.state = 'closed'; this.qr = null; }
+            else if (value.event === 'signed_out') { this.state = 'closed'; this.qr = null; this.clearAuthorization(); }
             this.render();
         }
         // The person asked for someone by name: look through the contact pages for the best fit,
@@ -368,7 +410,11 @@ module.exports = function createScreen(jibo, BeSkill, controller, qrFactory) {
             label('incoming', 'callerSub', '', n.sub.x, n.sub.y, n.sub.size, n.sub.width, {fill: C.muted, light: true});
             [['decline', n.decline, B.decline, 'cancel', T.decline, hangup],
              ['accept', n.accept, B.accept, 'ok', T.accept, function () { self.answer(); }],
-             ['cancel', n.cancel, B.decline, 'cancel', T.cancel, hangup]].forEach(function (item) {
+             ['cancel', n.cancel, B.decline, 'cancel', T.cancel, hangup],
+             ['failureBack', n.decline, B.neutral, 'back', T.back, function () { self.failedCall = null; self.render(); }],
+             ['failureRetry', n.accept, B.accept, 'ok', T.tryAgain, function () {
+                 if (self.failedCall) self.dial(self.failedCall.contact);
+             }]].forEach(function (item) {
                 var at = item[1];
                 action('incoming', item[0], STOCK_ICON(item[3]), item[2], at.x, at.y, n.button, item[5]);
                 caption('incoming', item[0] + '-text', item[4], at.x + n.button / 2, n.caption.y, n.caption.size, n.caption.width);
@@ -570,6 +616,7 @@ module.exports = function createScreen(jibo, BeSkill, controller, qrFactory) {
             if (this.leaving || this.closing || this.state === 'closing') return 'waiting';
             if (this.pendingCall) return 'incoming';
             if (this.confirm && !this.call) return 'incoming';
+            if (this.failedCall && !this.call && this.state === 'ready') return 'incoming';
             if ((this.search || this.spoken) && !this.call && this.state === 'ready') return 'waiting';
             if (this.call) return this.call.state !== 'callStateReady' ? 'incoming' : (this.videoMode || this.setting('orientation')) === 'landscape' ? 'landscape' : 'portrait';
             return {ready: 'contacts', settings: 'settings', qr: 'signin', password: 'password'}[this.state] || 'waiting';
@@ -660,6 +707,15 @@ module.exports = function createScreen(jibo, BeSkill, controller, qrFactory) {
         }
         renderCall(screen) {
             var asking = !this.call && !this.pendingCall && this.confirm;
+            var failure = screen === 'incoming' && !this.call && !this.pendingCall && !asking && this.failedCall;
+            this.show('failureBack', !!failure); this.show('failureBack-text', !!failure);
+            this.show('failureRetry', !!failure); this.show('failureRetry-text', !!failure);
+            if (failure) {
+                this.text('callerName', failure.contact.name.trim());
+                this.text('callerSub', failure.message);
+                ['decline', 'accept', 'cancel'].forEach(function (id) { this.show(id, false); this.show(id + '-text', false); }, this);
+                return;
+            }
             var call = this.call || this.pendingCall || asking && {name: asking.name, user_id: asking.id, question: true}, self = this;
             if (!call) return;
             var name = (call.name || '').trim(), ready = call.state === 'callStateReady';
@@ -725,7 +781,8 @@ module.exports = function createScreen(jibo, BeSkill, controller, qrFactory) {
             if (screen === 'signin' && this.qr) {
                 if (d.qr.key !== this.qr) { var code = qrFactory(0, 'M'); code.addData(this.qr); code.make(); this.art.paintQr(d.qr, this.qr, code); }
             } else if (d.qr.key) this.art.wipe(d.qr);
-            var caller = this.call || this.pendingCall || this.confirm && {user_id: this.confirm.id, name: this.confirm.name};
+            var contact = this.confirm || this.failedCall && this.failedCall.contact;
+            var caller = this.call || this.pendingCall || contact && {user_id: contact.id, name: contact.name};
             if (caller) {
                 this.paintFace(d.caller, caller.user_id, caller.name || '', layout.incoming.avatar.initials);
                 d.callerPortrait.visible = !this.videoSprite;
@@ -830,6 +887,7 @@ module.exports = function createScreen(jibo, BeSkill, controller, qrFactory) {
         }
         halt() {
             this.callTone.stop(); this.ringTone.stop(); this.hear(null); this.dropSearch(); this.confirm = null; this.pendingCall = null; this.preparation = null; this.preparing = false;
+            this.dialContact = null; this.failedCall = null;
             this.panning(false); this.animation = null; this.dragging = null;
             if (this.turning) { clearTimeout(this.turning.timer); this.turning = null; }
             this.ticking(false); this.slide = {x: 0, velocity: 0, target: 0};

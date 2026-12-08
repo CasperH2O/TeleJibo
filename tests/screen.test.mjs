@@ -36,7 +36,7 @@ function fixture() {
     const config = screen.config(jibo.face.views);
     for (const item of config.componentConfigs) components.set(item.id, {...item, display: {visible: true}});
     screen.view = {getComponentById: id => components.get(id)};
-    screen.ensureDecor = () => false; screen.panning = () => {}; screen.ticking = () => {};
+    screen.ensureDecor = () => false; screen.panning = () => {}; screen.ticking = () => {}; screen.active = () => true;
     screen.state = 'ready'; screen.page = {users: [{id: 1, name: 'Alex', available: true}], offset: 0, total: 12};
     return {screen, controller, ready, sent, tones, logs, components, jibo, saved};
 }
@@ -47,6 +47,7 @@ test('dialing shows the call screen immediately but waits for decoded-frame read
     assert.equal(f.screen.screen, 'incoming');
     assert.equal(f.screen.isInterruptible, false);
     assert.equal(f.components.get('callerName').text, 'Alex');
+    assert.equal(f.components.get('callerSub').text, 'Calling…');
     assert.equal(f.components.get('cancel').display.visible, true);
     assert.equal(f.tones.length, 1);
     assert.deepEqual(f.sent, []);
@@ -86,15 +87,96 @@ test('cancel after requesting a call hangs up once before the id and blocks a co
     f.screen.halt();
 });
 
-test('camera preparation failure is logged, stops dialing and returns to contacts without a status overlay', async () => {
+test('camera preparation failure stops dialing and keeps a retryable explanation on screen', async () => {
     const f = fixture(), dialing = f.screen.dial(contact);
     f.ready.reject(Error('camera_no_frames')); await dialing;
-    assert.equal(f.screen.screen, 'contacts');
-    assert.equal(f.components.get('message').display.visible, false);
+    assert.equal(f.screen.screen, 'incoming');
+    assert.equal(f.components.get('callerSub').text, 'Call media unavailable');
+    assert.equal(f.components.get('failureRetry').display.visible, true);
     assert.ok(f.logs.some(v => v.includes('camera_no_frames')));
     assert.equal(f.screen.callTone.current, null);
     assert.equal(f.controller.releases, 1);
     assert.deepEqual(f.sent, []);
+    f.screen.halt();
+});
+
+test('a fast discard explains the outcome, retries the selected contact, and offers a way back', async () => {
+    const f = fixture(); f.ready.resolve(); await f.screen.dial(contact);
+    const state = {event: 'call', outgoing: true, call_id: 8, name: 'Alex'};
+    f.screen.event({...state, state: 'callStatePending'});
+    f.screen.event({...state, state: 'callStateDiscarded', discard_reason: 'declined_or_busy'});
+    assert.equal(f.components.get('callerSub').text, 'Call declined or contact busy');
+    assert.equal(f.components.get('cancel').display.visible, false);
+    assert.equal(f.screen.isInterruptible, true);
+    assert.equal(f.screen.callTone.current, null);
+    f.components.get('failureRetry').action.data.callback();
+    await Promise.resolve();
+    assert.equal(f.components.get('callerSub').text, 'Calling…');
+    assert.deepEqual(f.sent, [{method: 'call.start', user_id: 1}, {method: 'call.start', user_id: 1}]);
+    f.screen.event({...state, call_id: 9, state: 'callStateDiscarded'});
+    assert.equal(f.components.get('callerSub').text, 'Call ended before connecting');
+    f.components.get('failureBack').action.data.callback();
+    assert.equal(f.screen.screen, 'contacts');
+    f.screen.halt();
+});
+
+test('an unrelated request error leaves a dial alone, while a create error shows the failure', async () => {
+    const f = fixture(); f.ready.resolve(); await f.screen.dial(contact);
+    f.screen.event({event: 'error', operation: 'discard_call'});
+    assert.equal(f.components.get('callerSub').text, 'Calling…');
+    assert.equal(f.controller.releases, 0);
+    f.screen.event({event: 'error', operation: 'create_call', reason: 'contact_unavailable'});
+    assert.equal(f.components.get('callerSub').text, 'Contact unavailable for video calls');
+    assert.equal(f.controller.releases, 1);
+    f.screen.halt();
+});
+
+test('a transport failure after Telegram Ready still offers retry until media has established', async () => {
+    for (const established of [false, true]) {
+        const f = fixture(); f.ready.resolve(); await f.screen.dial(contact);
+        const call = {event: 'call', outgoing: true, call_id: 8, name: 'Alex'};
+        f.screen.event({...call, state: 'callStatePending'});
+        f.screen.event({...call, state: 'callStateReady'});
+        if (established) f.screen.event({event: 'media', state: 'established'});
+        f.screen.event({event: 'media', state: 'failed'});
+        f.screen.event({...call, state: 'callStateDiscarded'});
+        assert.equal(f.screen.screen, established ? 'contacts' : 'incoming');
+        if (!established) assert.equal(f.components.get('callerSub').text, 'Call connection lost');
+        f.screen.halt();
+    }
+});
+
+test('swiping out releases a later preparation result without dialing before the close callback', async () => {
+    const f = fixture(), dialing = f.screen.dial(contact);
+    f.screen.exit = () => {};
+    f.screen.leave();
+    f.ready.resolve(); await dialing;
+    assert.deepEqual(f.sent, []);
+    assert.equal(f.controller.releases, 1);
+    f.screen.halt();
+});
+
+test('authorization loss clears an active call, video mode and tracking', async () => {
+    const f = fixture(), tracking = [];
+    f.controller.setTracking = (on) => { tracking.push(on); return Promise.resolve(on); };
+    f.ready.resolve(); await f.screen.dial(contact);
+    f.screen.event({event: 'call', outgoing: true, call_id: 8, name: 'Alex', state: 'callStateReady'});
+    f.screen.event({event: 'authorization', state: 'qr', link: 'tg://fixture'});
+    assert.equal(f.screen.screen, 'signin');
+    assert.equal(f.screen.call, null);
+    assert.equal(f.screen.isInterruptible, true);
+    assert.equal(f.controller.releases, 1);
+    assert.deepEqual(tracking, [true, false]);
+    f.screen.halt();
+});
+
+test('authorization loss during preparation invalidates the dial before devices report ready', async () => {
+    const f = fixture(), dialing = f.screen.dial(contact);
+    f.screen.event({event: 'authorization', state: 'password'});
+    f.ready.resolve(); await dialing;
+    assert.deepEqual(f.sent, []);
+    assert.equal(f.controller.releases, 1);
+    assert.equal(f.screen.screen, 'password');
     f.screen.halt();
 });
 

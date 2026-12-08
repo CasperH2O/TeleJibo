@@ -28,6 +28,8 @@ var text = {
     title: 'TeleJibo', connecting: 'Connecting…', closing: 'Closing…', signedOut: 'Signed out',
     videoCall: 'Video call', noCalls: 'No calls', online: 'Online', missed: 'Missed call', missedFrom: 'Missed call from ',
     incoming: 'Incoming video call', outgoing: 'Calling…', callQuestion: 'Video call?', call: 'Call', lookingFor: 'Looking for ', noContact: 'No contact called ', decline: 'Decline', accept: 'Answer', cancel: 'Cancel',
+    tryAgain: 'Try again', callNotConnected: 'Call ended before connecting', callDeclined: 'Call declined or contact busy',
+    callMissed: 'No answer', callDisconnected: 'Call connection lost', callTimedOut: 'Call timed out', callUnavailable: 'Contact unavailable for video calls',
     mute: 'Mute', unmute: 'Unmute', micOff: 'Mic off', camera: 'Camera', tracking: 'Look at me', end: 'End', cameraOff: 'Camera off',
     trackingUnavailable: 'Head tracking is unavailable',
     linkTitle: 'Link Telegram', steps: ['Open Telegram on your phone', 'Settings, Devices, Link Desktop Device', 'Scan the code'],

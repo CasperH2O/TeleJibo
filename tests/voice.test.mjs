@@ -100,7 +100,7 @@ function screenFixture(pages, {staged = false, failing = false} = {}) {
             sent.push(value);
             if (value.method !== 'contacts') return true;
             const page = {event: 'contacts', offset: value.offset, total: pages.length * 6}, users = pages[value.offset / 6] || [];
-            if (failing) setImmediate(() => screen.event({event: 'error', reason: 'telegram_request_failed', operation: 'internal'}));
+            if (failing) setImmediate(() => screen.event({event: 'error', reason: 'telegram_request_failed', operation: 'contacts'}));
             else if (!staged) setImmediate(() => screen.event({...page, users}));
             else {
                 setImmediate(() => screen.event({...page, complete: false, users: users.map(u => ({id: u.id, name: '', available: false}))}));

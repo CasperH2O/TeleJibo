@@ -76,12 +76,9 @@ function prepareMedia() {
     current.on('self', function (canvas) { if (skill && skill.selfFrame) skill.selfFrame(canvas); });
     current.on('unavailable', function () {
         if (media !== current) return;
+        if (!mediaStarting && skill) skill.mediaLost();
         releaseMedia();
-        if (skill) {
-            log.error('call media stopped');
-            if (skill.call) controller.hangup(skill.call.call_id);
-            skill.render();
-        }
+        log.error('call media stopped');
     });
     mediaStarting = current.start(supervisor.child).then(function () {
         if (media !== current) throw Error('media_closed');
@@ -193,8 +190,7 @@ var controller = {
                 // Between the helper and the camera; the screen has no part in it.
                 if (value.event === 'camera') { if (media && value.state === 'restart') media.restartCamera(); return; }
                 // A finished or refused call gives the devices back.
-                if (value.event === 'call' && ['callStateDiscarded', 'callStateError'].indexOf(value.state) >= 0 ||
-                    value.event === 'error' && !screen.call && !mediaStarting) releaseMedia();
+                if (value.event === 'call' && ['callStateDiscarded', 'callStateError'].indexOf(value.state) >= 0) releaseMedia();
                 screen.event(value);
             },
             failure: function () {

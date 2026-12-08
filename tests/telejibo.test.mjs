@@ -514,7 +514,8 @@ function loadController(data, refuseHelper) {
 }
 function fakeScreen() {
     return {state: 'starting', view: {}, call: null, message: '', password: '', qr: null, renders: [], left: 0, events: [],
-        render() { this.renders.push(this.state); }, leave() { ++this.left; }, event(value) { this.events.push(value); }, videoFrame() {}};
+        render() { this.renders.push(this.state); }, leave() { ++this.left; }, event(value) { this.events.push(value); },
+        videoFrame() {}, mediaLost() {}};
 }
 function openController() {
     const data = temp();

@@ -68,8 +68,13 @@ function create() {
             return 'running';
         },
         status: function (value) {
-            if (value.event === 'authorization') this.authorization = value;
-            else if (value.event === 'signed_out') this.authorization = null;
+            if (value.event === 'authorization' || value.event === 'signed_out') {
+                this.authorization = value.event === 'authorization' ? value : null;
+                if (value.state !== 'ready') {
+                    this.call = null; this.answered = false;
+                    this.callLog.interrupted(this.log, 'authorization ended');
+                }
+            }
             else if (value.event === 'error') this.callLog.error(this.log, value);
             else if (value.event === 'media') this.callLog.media(this.log, value.state);
             else if (value.event === 'call') {
