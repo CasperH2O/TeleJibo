@@ -425,7 +425,7 @@ int main(int argc, char **argv) {
         if (pipeMedia) account->mediaSource = "robot";
         account->startMedia = [&](const Json &ready, bool outgoing) {
             try { engine.start(ready, outgoing); }
-            catch (const std::exception&) { account->discardActive(true); account->error("engine_start_failed"); engine.stop(); }
+            catch (const std::exception&) { account->discardActive(true); account->error("engine_start_failed", "media_start"); engine.stop(); }
         };
         account->stopMedia = [&] {
             if (engine.active()) { try { output(engine.stats()); } catch (...) {} }
@@ -501,7 +501,7 @@ int main(int argc, char **argv) {
             if (pipeMedia && jibo_media::encodedCamera().takeRestart() && engine.active())
                 output(Object{{"event", "camera"}, {"state", "restart"}});
             for (auto &[kind, data] : engine.drain()) {
-                if (kind == "signal" && account->callId) account->request({{"@type", "sendCallSignalingData"}, {"call_id", account->callId}, {"data", data}});
+                if (kind == "signal" && account->callId) account->request({{"@type", "sendCallSignalingData"}, {"call_id", account->callId}, {"data", data}}, "call_signaling");
                 else if (kind == "state") {
                     output(Object{{"event", "media"}, {"state", data}, {"media_source", pipeMedia ? "robot" : "synthetic"}});
                     if (data == "failed" && account->callId) { account->discardActive(true); engine.stop(); }

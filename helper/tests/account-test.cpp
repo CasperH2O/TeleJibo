@@ -112,15 +112,23 @@ int main() {
         check(account.callId == 0 && discards() == beforeCancel + 1, "late create reply leaves the call ended");
         account.command(Object{{"method", "call.start"}, {"user_id", 6}});
         replyToCreate(78);
+        call(78, "callStatePending", true, {{"is_created", true}, {"is_received", false}});
+        check(events.back()["is_created"].bool_value() && events.back()["is_received"].is_bool() &&
+              !events.back()["is_received"].bool_value(), "forwards server and recipient acknowledgment separately");
         account.command(Object{{"method", "call.hangup"}});
         account.command(Object{{"method", "call.hangup"}, {"call_id", 78}});
         account.discardActive(true);
         call(78, "callStateHangingUp", true);
-        call(78, "callStateDiscarded", true);
+        call(78, "callStateDiscarded", true, {{"reason", Object{{"@type", "callDiscardReasonDeclined"}}}});
+        check(events.back()["discard_reason"].string_value() == "declined_or_busy", "reports the allowlisted discard reason");
         const auto endedEvents = events.size();
         account.command(Object{{"method", "call.hangup"}, {"call_id", 78}});
         check(account.callId == 0 && discards() == beforeCancel + 2 && events.size() == endedEvents,
               "hang-up before the screen knows the id, repeated hang-up and media teardown send one discard");
+        account.command(Object{{"method", "call.start"}, {"user_id", 6}});
+        call(79, "callStateError", true, {{"error", Object{{"code", 403}, {"message", "private-error-sentinel"}}}});
+        check(events.back()["code"].int_value() == 403, "terminal error keeps its code");
+        replyToCreate(79);
         call(80, "callStatePending", false, {}, false);
         check(account.callId == 80 && !events.back()["is_video"].bool_value(), "incoming initially lacks video flag; await explicit acceptance");
         check(events.back()["name"].string_value() == "Test " && type(requests.back()) == "getUser" &&

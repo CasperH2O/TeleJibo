@@ -56,10 +56,12 @@ public:
         if (!tag.empty()) query["@extra"] = tag;
         send(query);
     }
-    void error(std::string reason) { emit(Object{{"event", "error"}, {"reason", reason}}); }
+    void error(std::string reason, std::string operation = "internal") {
+        emit(Object{{"event", "error"}, {"reason", reason}, {"operation", operation}});
+    }
     void discard(int id, bool disconnected = false) {
         request({{"@type", "discardCall"}, {"call_id", id}, {"is_disconnected", disconnected},
-                 {"is_video", true}, {"duration", 0}, {"connection_id", "0"}});
+                 {"is_video", true}, {"duration", 0}, {"connection_id", "0"}}, "discard_call");
     }
     void discardActive(bool disconnected = false) {
         if (!callId || hangupRequested) return;
@@ -100,14 +102,14 @@ public:
         } else if (method == "call.start" && auth == "ready") {
             const auto id = number(input["user_id"]);
             const auto found = page.find(id);
-            if (!mediaEnabled) return error("media_adapter_unavailable");
-            if (callId || callStarting) return error("call_busy");
-            if (found == page.end() || !found->second.eligible()) return error("contact_unavailable");
+            if (!mediaEnabled) return error("media_adapter_unavailable", "create_call");
+            if (callId || callStarting) return error("call_busy", "create_call");
+            if (found == page.end() || !found->second.eligible()) return error("contact_unavailable", "create_call");
             callStarting = true; cancelPending = false; outgoingUpdateSeen = false;
             request({{"@type", "createCall"}, {"user_id", double(id)}, {"protocol", protocol}, {"is_video", true}}, "create_call");
         } else if (method == "call.accept") {
-            if (!mediaEnabled) return error("media_adapter_unavailable");
-            if (!callId || outgoing || input["call_id"].int_value() != callId) return error("no_incoming_call");
+            if (!mediaEnabled) return error("media_adapter_unavailable", "accept_call");
+            if (!callId || outgoing || input["call_id"].int_value() != callId) return error("no_incoming_call", "accept_call");
             request({{"@type", "acceptCall"}, {"call_id", callId}, {"protocol", protocol}}, "accept_call");
         } else if (method == "call.hangup" || method == "call.decline") {
             const auto &target = input["call_id"];
@@ -239,7 +241,8 @@ private:
         return name;
     }
     std::string safeOperation(const std::string &tag) {
-        for (const auto *known : {"qr", "password", "create_call", "accept_call", "contacts"})
+        if (tag.rfind("contacts:", 0) == 0) return "contacts";
+        for (const auto *known : {"qr", "password", "create_call", "accept_call", "discard_call", "call_signaling", "contacts"})
             if (tag == known) return known;
         return "internal";
     }
@@ -309,6 +312,15 @@ private:
         }
         emitPage();
     }
+    static std::string discardReason(const Json &state) {
+        const auto reason = type(state["reason"]);
+        if (reason == "callDiscardReasonDeclined") return "declined_or_busy";
+        if (reason == "callDiscardReasonMissed") return "missed";
+        if (reason == "callDiscardReasonDisconnected") return "disconnected";
+        if (reason == "callDiscardReasonHungUp") return "hung_up";
+        if (reason == "callDiscardReasonUpgradeToGroupCall") return "upgraded";
+        return "unknown";
+    }
     void receiveCall(const Json &call) {
         const int id = call["id"].int_value();
         const auto state = call["state"];
@@ -340,11 +352,19 @@ private:
         Object event{{"event", "call"}, {"call_id", id}, {"state", stateType},
                      {"outgoing", outgoing}, {"user_id", call["user_id"]}, {"name", peerName}, {"is_video", call["is_video"]},
                      {"media_source", mediaEnabled ? mediaSource : "unavailable"}};
-        if (stateType == "callStateReady") {
+        if (stateType == "callStatePending") {
+            event["is_created"] = state["is_created"].bool_value();
+            event["is_received"] = state["is_received"].bool_value();
+        } else if (stateType == "callStateDiscarded") {
+            event["discard_reason"] = discardReason(state);
+        } else if (stateType == "callStateError") {
+            event["code"] = state["error"]["code"].int_value();
+        } else if (stateType == "callStateReady") {
             event["emojis"] = state["emojis"];
             if (hangupRequested) return;
             if (startMedia && mediaEnabled) startMedia(state, outgoing);
-            else { discardActive(true); error("media_adapter_unavailable"); }
+            else { discardActive(true); error("media_adapter_unavailable", "media_start"); }
+            if (hangupRequested) return;
         }
         lastCall = event; emit(event);
         if (terminal) {

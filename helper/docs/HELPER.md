@@ -29,6 +29,13 @@ Use `{"method":"call.hangup","call_id":7}` to end a known call. Omitting
 `call_id` cancels an outgoing attempt before the face has its ID. Repeated
 requests for the same call, including after it ends, are safe.
 
+Pending call events distinguish server creation (`is_created`) from the
+recipient acknowledging the request (`is_received`). A discarded call carries
+an allowlisted `discard_reason`; `declined_or_busy` covers both because TDLib
+maps them to one reason. Failed requests carry a fixed `operation` name and,
+where present, a numeric Telegram error code. Raw Telegram error text and
+discard objects are kept in the helper.
+
 The helper refuses calls by default. The TeleJibo skill always starts it with
 `--pipe-media`; calls are then gated by `media.ready` (below), which the skill
 sends only while it holds the camera, microphone and speaker. Media flows over

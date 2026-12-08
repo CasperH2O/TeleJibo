@@ -174,9 +174,6 @@ var controller = {
         var statsNoted = 0, micGaps = 0, mine = listener = {
             screen: true,
             status: function (value) {
-                // What the helper says about the call: states, errors, and how much video moves.
-                if (value.event === 'call') log.info('helper call', value.state || '');
-                if (value.event === 'error') log.error('helper error', value.code || value.message || '');
                 if (value.event === 'media_stats') {
                     var gaps = microphoneGaps(value, micGaps);
                     micGaps = gaps.count;

@@ -172,7 +172,6 @@ module.exports = function createScreen(jibo, BeSkill, controller, qrFactory) {
                     this.tracking = false; controller.setTracking(false);
                 }
             } else if (value.event === 'error') {
-                this.diagnostics.error('helper: ' + (value.code || value.message || 'request failed'));
                 if (this.pendingCall || this.preparing) { this.pendingCall = null; this.releasePreparation(); }
                 this.callTone.stop();
                 this.outgoingRequest = false;

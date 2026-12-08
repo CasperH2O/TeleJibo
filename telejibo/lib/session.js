@@ -10,13 +10,14 @@
 // Runs on the robot's Node 6: ES2015 only.
 var path = require('path'), fs = require('fs');
 var paths = require('./paths'), credentials = require('./credentials'), settings = require('./settings'), createLog = require('./log');
+var CallLog = require('./call-log');
 
 var root = typeof global !== 'undefined' ? global : window, KEY = '__telejiboSession';
 var ENDED = ['callStateDiscarded', 'callStateError'];
 
 function create() {
     var session = {
-        supervisor: null, listeners: [], log: createLog(null, 'session'),
+        supervisor: null, listeners: [], log: createLog(null, 'session'), callLog: new CallLog(),
         dataRoot: null, settings: settings.clean(),
         // The last sign-in state and the call in progress, for a listener that joins late.
         authorization: null, call: null, answered: false,
@@ -51,6 +52,7 @@ function create() {
             try { apiFile = credentials.apiFile(options.appRoot, this.dataRoot); }
             catch (error) { apiFile = null; this.log.error('sign-in setup unavailable:', error && (error.code || error.message)); }
             if (!apiFile) return 'setup';
+            this.log = createLog(options.log, 'session');
             var supervisor = this.supervisor = new options.Supervisor({appRoot: options.appRoot, dataRoot: this.dataRoot, apiFile: apiFile,
                 stateDir: path.join(this.dataRoot, 'account'), media: true, log: options.log});
             this.authorization = null; this.call = null; this.answered = false;
@@ -58,6 +60,7 @@ function create() {
             supervisor.on('failure', function (reason) { if (self.supervisor === supervisor) self.each('failure', reason); });
             supervisor.on('gone', function () {
                 if (self.supervisor !== supervisor) return;
+                self.callLog.interrupted(self.log, 'helper stopped');
                 self.supervisor = null; self.authorization = null; self.call = null;
                 self.each('gone');
             });
@@ -67,7 +70,10 @@ function create() {
         status: function (value) {
             if (value.event === 'authorization') this.authorization = value;
             else if (value.event === 'signed_out') this.authorization = null;
+            else if (value.event === 'error') this.callLog.error(this.log, value);
+            else if (value.event === 'media') this.callLog.media(this.log, value.state);
             else if (value.event === 'call') {
+                this.callLog.call(this.log, value);
                 var ended = ENDED.indexOf(value.state) >= 0, previous = this.call;
                 if (value.state === 'callStateReady') this.answered = true;
                 if (!previous || previous.call_id !== value.call_id) this.answered = value.state === 'callStateReady';
@@ -99,7 +105,11 @@ function create() {
             var at = this.listeners.indexOf(listener);
             if (at >= 0) this.listeners.splice(at, 1);
         },
-        send: function (value) { return !!this.supervisor && this.supervisor.send(value); },
+        send: function (value) {
+            var sent = !!this.supervisor && this.supervisor.send(value);
+            if (sent && value.method === 'call.start') this.callLog.request(this.log);
+            return sent;
+        },
         // The helper may stay for calls only while signed in and asked to.
         keeps: function () {
             var supervisor = this.supervisor;
