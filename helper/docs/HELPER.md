@@ -25,6 +25,10 @@ only files inside TDLib's own photo and file directories are read. Lines are at
 most 128 KB. Keep QR links, passwords, contact and avatar events out of logs. See
 `media/account.h` for the command and event definitions.
 
+Use `{"method":"call.hangup","call_id":7}` to end a known call. Omitting
+`call_id` cancels an outgoing attempt before the face has its ID. Repeated
+requests for the same call, including after it ends, are safe.
+
 The helper refuses calls by default. The TeleJibo skill always starts it with
 `--pipe-media`; calls are then gated by `media.ready` (below), which the skill
 sends only while it holds the camera, microphone and speaker. Media flows over

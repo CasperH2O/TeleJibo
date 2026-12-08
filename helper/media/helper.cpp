@@ -425,7 +425,7 @@ int main(int argc, char **argv) {
         if (pipeMedia) account->mediaSource = "robot";
         account->startMedia = [&](const Json &ready, bool outgoing) {
             try { engine.start(ready, outgoing); }
-            catch (const std::exception&) { account->discard(account->callId, true); account->error("engine_start_failed"); engine.stop(); }
+            catch (const std::exception&) { account->discardActive(true); account->error("engine_start_failed"); engine.stop(); }
         };
         account->stopMedia = [&] {
             if (engine.active()) { try { output(engine.stats()); } catch (...) {} }
@@ -477,7 +477,7 @@ int main(int argc, char **argv) {
                         if (command["method"].string_value() == "ping") { heartbeat = true; lastBeat = std::chrono::steady_clock::now(); }
                         if (pipeMedia && command["method"].string_value() == "media.ready" && command["enabled"].is_bool()) {
                             account->mediaEnabled = command["enabled"].bool_value();
-                            if (!account->mediaEnabled && account->callId) { account->discard(account->callId, true); engine.stop(); }
+                            if (!account->mediaEnabled && account->callId) { account->discardActive(true); engine.stop(); }
                         } else account->command(command);
                         if (command["method"].string_value() == "close" || command["method"].string_value() == "logout") {
                             closing = true; deadline = std::chrono::steady_clock::now() + 10s; break;
@@ -504,7 +504,7 @@ int main(int argc, char **argv) {
                 if (kind == "signal" && account->callId) account->request({{"@type", "sendCallSignalingData"}, {"call_id", account->callId}, {"data", data}});
                 else if (kind == "state") {
                     output(Object{{"event", "media"}, {"state", data}, {"media_source", pipeMedia ? "robot" : "synthetic"}});
-                    if (data == "failed" && account->callId) { account->discard(account->callId, true); engine.stop(); }
+                    if (data == "failed" && account->callId) { account->discardActive(true); engine.stop(); }
                 }
             }
         }

@@ -45,7 +45,7 @@ public:
     int callId = 0;
     bool outgoing = false, mediaEnabled = false, closed = false;
     std::string mediaSource;
-    bool callStarting = false, cancelPending = false, loggedOut = false;
+    bool loggedOut = false;
     int64_t self = 0;
 
     Account(Send requests, Send events, Json settings, Json capabilities, bool enabled, std::string source = "synthetic")
@@ -61,11 +61,15 @@ public:
         request({{"@type", "discardCall"}, {"call_id", id}, {"is_disconnected", disconnected},
                  {"is_video", true}, {"duration", 0}, {"connection_id", "0"}});
     }
+    void discardActive(bool disconnected = false) {
+        if (!callId || hangupRequested) return;
+        hangupRequested = true;
+        discard(callId, disconnected);
+    }
     void shutdown() {
-        cancelPending = true;
-        if (callId) discard(callId);
+        cancelPending = callStarting;
+        discardActive();
         if (stopMedia) stopMedia();
-        callId = 0; callStarting = false;
         request({{"@type", "close"}});
     }
     void command(const Json &input) {
@@ -78,7 +82,7 @@ public:
         } else if (method == "close") {
             shutdown();
         } else if (method == "logout") {
-            if (callId) discard(callId);
+            discardActive();
             if (stopMedia) stopMedia();
             callId = 0; callStarting = false; page.clear(); contacts.clear(); avatars.clear();
             request({{"@type", "logOut"}});
@@ -99,19 +103,21 @@ public:
             if (!mediaEnabled) return error("media_adapter_unavailable");
             if (callId || callStarting) return error("call_busy");
             if (found == page.end() || !found->second.eligible()) return error("contact_unavailable");
-            callStarting = true; cancelPending = false;
+            callStarting = true; cancelPending = false; outgoingUpdateSeen = false;
             request({{"@type", "createCall"}, {"user_id", double(id)}, {"protocol", protocol}, {"is_video", true}}, "create_call");
         } else if (method == "call.accept") {
             if (!mediaEnabled) return error("media_adapter_unavailable");
             if (!callId || outgoing || input["call_id"].int_value() != callId) return error("no_incoming_call");
             request({{"@type", "acceptCall"}, {"call_id", callId}, {"protocol", protocol}}, "accept_call");
         } else if (method == "call.hangup" || method == "call.decline") {
-            if (callStarting && !callId) {
-                cancelPending = true;
-            } else if (callId && input["call_id"].int_value() == callId) {
-                discard(callId);
-                if (stopMedia) stopMedia();
-            } else error("no_matching_call");
+            const auto &target = input["call_id"];
+            if (method == "call.hangup" && target.is_null()) {
+                if (callStarting) cancelPending = true;
+                if (!callId || !outgoing) return;
+            } else if (!callId || target.int_value() != callId) return;
+            if (hangupRequested) return;
+            discardActive();
+            if (stopMedia) stopMedia();
         } else if ((method == "call.mute" || method == "call.camera") && callId) {
             if (!input["enabled"].is_bool()) return error("invalid_control");
             if (method == "call.mute" && mute) mute(input["enabled"].bool_value());
@@ -191,9 +197,14 @@ public:
         } else if (kind == "updateCall") {
             receiveCall(value["call"]);
         } else if (kind == "callId" && extra == "create_call") {
+            if (!callStarting) return;
             callStarting = false;
-            if (cancelPending) discard(value["id"].int_value());
-            else if (!callId) { callId = value["id"].int_value(); outgoing = true; }
+            // An update can precede this reply, including the end of the call.
+            if (outgoingUpdateSeen) return;
+            callId = value["id"].int_value();
+            outgoing = true;
+            hangupRequested = false;
+            if (cancelPending) discardActive();
         } else if (kind == "updateNewCallSignalingData") {
             if (callId && value["call_id"].int_value() == callId && receiveSignaling)
                 receiveSignaling(value["data"].string_value());
@@ -201,6 +212,7 @@ public:
     }
 
 private:
+    bool callStarting = false, cancelPending = false, outgoingUpdateSeen = false, hangupRequested = false;
     struct Contact {
         std::string name;
         bool known = false, regular = false, callable = false, video = false;
@@ -303,16 +315,21 @@ private:
         const auto stateType = type(state);
         const bool terminal = stateType == "callStateDiscarded" || stateType == "callStateError";
         if (!id) return;
-        if (cancelPending && call["is_outgoing"].bool_value() && !terminal) {
-            discard(id);
-            return;
-        }
-        if (callId && id != callId) {
+        const bool isOutgoing = call["is_outgoing"].bool_value();
+        if ((callId && id != callId) || (callStarting && !isOutgoing)) {
             if (!terminal) discard(id);
             return;
         }
-        if (!callId && terminal) return;
-        if (!callId && stateType == "callStateHangingUp") return;
+        if (!callId) {
+            if (outgoingUpdateSeen && callStarting && isOutgoing) return;
+            if ((terminal || stateType == "callStateHangingUp") && !(callStarting && isOutgoing)) return;
+            callId = id;
+            outgoing = isOutgoing;
+            hangupRequested = false;
+        }
+        if (callStarting && isOutgoing) outgoingUpdateSeen = true;
+        if (outgoing && cancelPending && !terminal) discardActive();
+        if (stateType == "callStateHangingUp") hangupRequested = true;
         if (peerCall != id) {
             // A contact on the current page is named at once; getUser also fetches the photo.
             peerCall = id; peer = number(call["user_id"]); peerName.clear();
@@ -320,19 +337,20 @@ private:
             if (known != page.end() && known->second.known) peerName = known->second.name;
             request({{"@type", "getUser"}, {"user_id", double(peer)}}, "p:" + std::to_string(id));
         }
-        callId = id; callStarting = false; outgoing = call["is_outgoing"].bool_value();
         Object event{{"event", "call"}, {"call_id", id}, {"state", stateType},
                      {"outgoing", outgoing}, {"user_id", call["user_id"]}, {"name", peerName}, {"is_video", call["is_video"]},
                      {"media_source", mediaEnabled ? mediaSource : "unavailable"}};
         if (stateType == "callStateReady") {
             event["emojis"] = state["emojis"];
+            if (hangupRequested) return;
             if (startMedia && mediaEnabled) startMedia(state, outgoing);
-            else { discard(id, true); error("media_adapter_unavailable"); }
+            else { discardActive(true); error("media_adapter_unavailable"); }
         }
         lastCall = event; emit(event);
         if (terminal) {
             if (stopMedia) stopMedia();
             callId = 0;
+            cancelPending = false;
         }
     }
 };

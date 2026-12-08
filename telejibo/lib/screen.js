@@ -63,6 +63,7 @@ module.exports = function createScreen(jibo, BeSkill, controller, qrFactory) {
         open(result) {
             if (this.view) { this.again(result); return; }
             this.closing = null; this.state = 'starting'; this.message = '';
+            this.canceling = false; this.outgoingRequest = false;
             this.dropSearch(); this.spoken = voice.callee(result && result.asr && result.asr.text); this.confirm = null; this.notice = '';
             var self = this, views = jibo.face.views;
             if (!views || !views.createView || !views.changeView || !global.PIXI) { this.exit({noElementsOfSurprise: true}); return; }
@@ -108,9 +109,7 @@ module.exports = function createScreen(jibo, BeSkill, controller, qrFactory) {
             }, function (error) {
                 if (self.preparation !== attempt) return;
                 self.diagnostics.error('call preparation failed: ' + (error && (error.code || error.message) || error));
-                self.pendingCall = null; self.releasePreparation(); self.callTone.stop();
-                if (self.call) controller.hangup(self.call.call_id);
-                self.render();
+                self.cancelCall();
             });
         }
         dial(contact) {
@@ -127,9 +126,11 @@ module.exports = function createScreen(jibo, BeSkill, controller, qrFactory) {
         }
         cancelCall() {
             if (this.confirm && !this.call && !this.pendingCall) { this.confirm = null; this.render(); return; }
-            this.canceling = true; this.callTone.stop();
+            if (this.canceling) return;
+            this.canceling = !!(this.call || this.outgoingRequest);
+            this.callTone.stop();
+            if (this.canceling) controller.hangup(this.call ? this.call.call_id : undefined);
             if (this.pendingCall || this.preparing) { this.pendingCall = null; this.releasePreparation(); }
-            if (this.call) controller.hangup(this.call.call_id);
             this.render();
         }
         event(value) {
@@ -145,9 +146,7 @@ module.exports = function createScreen(jibo, BeSkill, controller, qrFactory) {
             else if (value.event === 'call') {
                 // A canceled local dial may still produce a late Telegram call.
                 if (this.canceling && (value.outgoing || this.call && this.call.call_id === value.call_id) &&
-                    value.state !== 'callStateDiscarded' && value.state !== 'callStateError') {
-                    controller.hangup(value.call_id); return;
-                }
+                    value.state !== 'callStateDiscarded' && value.state !== 'callStateError') return;
                 this.outgoingRequest = false;
                 if (this.pendingCall && this.preparing) this.releasePreparation();
                 this.pendingCall = null;
@@ -177,7 +176,8 @@ module.exports = function createScreen(jibo, BeSkill, controller, qrFactory) {
                 if (this.pendingCall || this.preparing) { this.pendingCall = null; this.releasePreparation(); }
                 this.callTone.stop();
                 this.outgoingRequest = false;
-                if (this.call && this.call.outgoing && !this.callStarted) { this.canceling = true; controller.hangup(this.call.call_id); }
+                if (this.call && this.call.outgoing && !this.callStarted) this.cancelCall();
+                if (!this.call) this.canceling = false;
                 this.message = this.call ? T.retry : '';
                 // A contacts page that failed ends a search by name; it would wait for good otherwise.
                 if (this.search || this.spoken) { this.dropSearch(); this.notice = T.retry; }

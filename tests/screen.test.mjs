@@ -71,12 +71,14 @@ test('cancel during media preparation prevents a late call request and allows an
     f.screen.halt();
 });
 
-test('cancel after requesting a call rejects a late outgoing event and blocks a competing dial until disposal', async () => {
+test('cancel after requesting a call hangs up once before the id and blocks a competing dial until disposal', async () => {
     const f = fixture(); f.ready.resolve(); await f.screen.dial(contact);
+    f.screen.cancelCall();
     f.screen.cancelCall();
     assert.equal(f.screen.dial(contact), undefined);
     f.screen.event({event: 'call', call_id: 8, outgoing: true, state: 'callStatePending'});
-    assert.deepEqual(f.sent.at(-1), {method: 'call.hangup', call_id: 8});
+    f.screen.event({event: 'call', call_id: 8, outgoing: true, state: 'callStateHangingUp'});
+    assert.deepEqual(f.sent.slice(1), [{method: 'call.hangup', call_id: undefined}]);
     assert.equal(f.screen.call, null);
     f.screen.event({event: 'call', call_id: 8, outgoing: true, state: 'callStateDiscarded'});
     await f.screen.dial(contact);
@@ -105,8 +107,10 @@ test('declining an incoming call during preparation prevents a late accept', asy
     f.screen.cancelCall(); f.ready.resolve(); await preparing;
     assert.deepEqual(f.sent, [{method: 'call.hangup', call_id: 9}]);
     f.screen.event({...call, state: 'callStateReady'});
+    f.screen.event({...call, state: 'callStateHangingUp'});
+    f.screen.cancelCall();
     assert.equal(f.screen.callStarted, 0, 'a late answer cannot revive a declined call');
-    assert.deepEqual(f.sent.at(-1), {method: 'call.hangup', call_id: 9});
+    assert.deepEqual(f.sent, [{method: 'call.hangup', call_id: 9}]);
     f.screen.halt();
 });
 

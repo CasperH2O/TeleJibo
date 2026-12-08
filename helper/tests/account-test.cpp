@@ -93,11 +93,34 @@ int main() {
         check(events.back()["reason"].string_value() == "contact_unavailable", "unavailable contact rejected");
         account.command(Object{{"method", "call.start"}, {"user_id", 6}});
         check(type(requests.back()) == "createCall", "outgoing request");
+        auto discards = [&] {
+            return std::count_if(requests.begin(), requests.end(), [](const Json &r) { return type(r) == "discardCall"; });
+        };
+        auto replyToCreate = [&](int id) {
+            account.update(Object{{"@type", "callId"}, {"id", id}, {"@extra", "create_call"}});
+        };
+        auto beforeCancel = discards();
         account.command(Object{{"method", "call.hangup"}});
         call(77, "callStatePending", true);
-        check(type(requests.back()) == "discardCall" && account.callId == 0, "cancel before call id");
-        account.update(Object{{"@type", "callId"}, {"id", 77}, {"@extra", "create_call"}});
-        check(type(requests.back()) == "discardCall" && account.callId == 0, "late create reply canceled");
+        call(77, "callStatePending", true);
+        call(77, "callStateReady", true);
+        check(account.callId == 77 && starts == 0 && discards() == beforeCancel + 1,
+              "cancel before the id discards once and skips late media");
+        call(77, "callStateHangingUp", true);
+        call(77, "callStateDiscarded", true);
+        replyToCreate(77);
+        check(account.callId == 0 && discards() == beforeCancel + 1, "late create reply leaves the call ended");
+        account.command(Object{{"method", "call.start"}, {"user_id", 6}});
+        replyToCreate(78);
+        account.command(Object{{"method", "call.hangup"}});
+        account.command(Object{{"method", "call.hangup"}, {"call_id", 78}});
+        account.discardActive(true);
+        call(78, "callStateHangingUp", true);
+        call(78, "callStateDiscarded", true);
+        const auto endedEvents = events.size();
+        account.command(Object{{"method", "call.hangup"}, {"call_id", 78}});
+        check(account.callId == 0 && discards() == beforeCancel + 2 && events.size() == endedEvents,
+              "hang-up before the screen knows the id, repeated hang-up and media teardown send one discard");
         call(80, "callStatePending", false, {}, false);
         check(account.callId == 80 && !events.back()["is_video"].bool_value(), "incoming initially lacks video flag; await explicit acceptance");
         check(events.back()["name"].string_value() == "Test " && type(requests.back()) == "getUser" &&

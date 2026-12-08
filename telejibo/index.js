@@ -97,6 +97,7 @@ function prepareMedia() {
 function unbind() { unhook.splice(0).forEach(function (off) { try { off(); } catch (_) {} }); }
 function close() {
     if (closePromise) return closePromise;
+    var pendingDial = skill && skill.outgoingRequest;
     setTracking(false); unbind();
     closePromise = releaseMedia().then(function () {
         var current = session, mine = listener;
@@ -107,6 +108,7 @@ function close() {
         // ringing or in progress ends with the screen.
         if (current.keeps()) {
             if (current.call) current.send({method: 'call.hangup', call_id: current.call.call_id});
+            else if (pendingDial) current.send({method: 'call.hangup'});
             log.info('closed; Telegram stays connected for background calls');
             return null;
         }
@@ -190,7 +192,7 @@ var controller = {
                     // Load figures, only when asked for in settings.json ("diagnostics": true).
                     if (controller.settings.diagnostics) log.info('diagnostics: helper cpu', value.cpu_seconds, 's, memory', value.maxrss_kib, 'KiB, system load', loadAverage());
                 }
-                if (media && !media.closed && value.event === 'call') media.setCallActive(value.state === 'callStateReady');
+                if (media && !media.closed && value.event === 'call') media.setCallActive(value.state === 'callStateReady' && !screen.canceling);
                 // Between the helper and the camera; the screen has no part in it.
                 if (value.event === 'camera') { if (media && value.state === 'restart') media.restartCamera(); return; }
                 // A finished or refused call gives the devices back.
