@@ -53,6 +53,11 @@ test('voice: yes and no in their spoken forms; a refusal wins', () => {
     for (const said of ['Yes', 'yeah, call', 'OK!', 'answer it', 'pick up']) assert.equal(voice.decision(said), 'yes', said);
     for (const said of ['no', 'Cancel.', 'never mind', "no, don't answer", 'decline', 'hang up']) assert.equal(voice.decision(said), 'no', said);
     for (const said of ['', 'what time is it', 'maybe', 'know']) assert.equal(voice.decision(said), null, said);
+    // A ringing call listens without "Hey Jibo": only a short command answers or declines it.
+    for (const said of ['Answer', 'accept', 'Pick up!', 'please answer it', 'Jibo, pick it up', 'answer the call', 'hey jibo answer']) assert.equal(voice.decision(said, true), 'yes', said);
+    for (const said of ['no', 'Decline.', 'hang up', 'not now', 'please decline it', 'ignore']) assert.equal(voice.decision(said, true), 'no', said);
+    for (const said of ['yes', 'okay', 'OK!', 'sure', 'yeah', 'call', 'call me', 'go ahead', 'take it', 'do it', 'pickup', '', 'the answer is forty two', 'I accept your apology', 'who will answer the phone',
+        'can you pick up some milk', "I won't answer that", "no, don't answer", "don't pick up", 'no idea what to say', 'stop it', "I don't know", 'never mind']) assert.equal(voice.decision(said, true), null, said);
 });
 
 // Jibo's speech turns, answered by the test.
@@ -136,6 +141,18 @@ test('screen: "video call Anna" finds her on a later page, asks first, and calls
     f.turns[0].say('yes please'); await settle();
     assert.deepEqual(f.sent.filter(v => v.method === 'call.start'), [{method: 'call.start', user_id: 3}]);
     assert.equal(f.screen.confirm, null);
+    f.screen.halt();
+});
+
+test('screen: everyday words heard while a call rings do not answer it, and listening goes on', async () => {
+    const f = screenFixture([[person(1, 'Anna')]]);
+    f.screen.state = 'ready'; f.screen.event({event: 'call', call_id: 7, state: 'callStatePending', outgoing: false, user_id: 1, name: 'Anna'});
+    await settle();
+    for (const said of ['okay', 'sure', 'yes', 'call me later']) { f.turns.at(-1).say(said); await settle(); }
+    assert.equal(f.sent.some((m) => m.method === 'call.accept'), false, 'nothing answered the call');
+    assert.equal(f.screen.listening, 'ring');
+    f.turns.at(-1).say('pick up'); await settle();
+    assert.deepEqual(f.sent.at(-1), {method: 'call.accept', call_id: 7});
     f.screen.halt();
 });
 

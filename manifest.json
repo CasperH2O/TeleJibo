@@ -1,6 +1,6 @@
 {
   "name": "TeleJibo",
-  "version": "0.2.14",
+  "version": "0.2.15",
   "supported": "3.2.0",
   "type": "skill",
   "permissions": [

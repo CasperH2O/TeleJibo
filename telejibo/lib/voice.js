@@ -2,9 +2,10 @@
 'use strict';
 // Voice for TeleJibo: who the person asked to call ("Hey Jibo, video call Anna"), which
 // contact that is, and short spoken answers while a question is on screen ("yes", "no",
-// "answer", "decline"). Listening uses Jibo's own speech turn (jibo.jetstream), only while
-// such a question shows, and never while a call's microphone is open. What is heard is
-// used at once and not kept. Runs on the robot's Node 6: ES2015 only.
+// "answer", "decline"; a ringing call accepts only a short command, see ringDecision).
+// Listening uses Jibo's own speech turn (jibo.jetstream), only while such a question shows,
+// and never while a call's microphone is open. What is heard is used at once and not kept.
+// Runs on the robot's Node 6: ES2015 only.
 
 function words(text) {
     return String(text || '').toLowerCase().replace(/[^a-z0-9À-￿' ]+/g, ' ').replace(/\s+/g, ' ').trim();
@@ -81,8 +82,22 @@ function match(said, contacts) {
 }
 var YES = ['yes', 'yeah', 'yep', 'yup', 'sure', 'ok', 'okay', 'call', 'do it', 'go ahead', 'please do', 'answer', 'accept', 'pick up', 'pick it up', 'take it'];
 var NO = ['no', 'nope', 'nah', 'cancel', 'stop', 'never mind', 'nevermind', 'decline', 'reject', 'ignore', 'hang up', 'not now', "don't", 'do not'];
+// A ringing call listens without "Hey Jibo", so a TV or a chat in the room must not be able to
+// answer it or hang up on the caller: the whole utterance, minus filler words, has to be one
+// of these commands. "okay" or "the answer is 42" do nothing.
+var RING_YES = ['answer', 'accept', 'pick up'];
+var RING_NO = ['decline', 'reject', 'ignore', 'hang up', 'no', 'not now'];
+var RING_FILLER = ['please', 'hey', 'jibo', 'it', 'the', 'this', 'that', 'call'];
+function ringDecision(text) {
+    var rest = words(text).split(' ').filter(function (word) { return RING_FILLER.indexOf(word) < 0; }).join(' ');
+    if (RING_YES.indexOf(rest) >= 0) return 'yes';
+    if (RING_NO.indexOf(rest) >= 0) return 'no';
+    return null;
+}
 // 'yes', 'no' or null for what was said. A refusal wins: "no, don't answer" is a no.
-function decision(text) {
+// `ringing`: the stricter ringing-call rule above.
+function decision(text, ringing) {
+    if (ringing) return ringDecision(text);
     var said = ' ' + words(text) + ' ';
     function has(list) { return list.some(function (phrase) { return said.indexOf(' ' + phrase + ' ') >= 0; }); }
     if (has(NO)) return 'no';

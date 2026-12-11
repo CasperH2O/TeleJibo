@@ -16,13 +16,13 @@ On your phone, open Telegram and go to **Settings → Devices → Link Desktop D
 
 Tap a contact to call them. Swipe sideways to see more contacts. You can also say “Hey Jibo, video call Anna”. Jibo asks you to confirm the contact before calling. If a call can’t connect, Jibo shows a message and gives you the option to try again.
 
-When a call rings, tap or say **Answer** or **Decline**. Once connected, Jibo turns on his camera and follows your face. You can mute yourself, turn off the camera, or switch off **Look at me**. Tap your small video preview to hide it. Use **Orientation** to choose how the other person’s video fits on screen.
+When a call rings, tap **Answer** or **Decline**, or say just “answer”, “accept” or “pick up” to answer, or “decline” or “no” to decline. While a call rings, and while Jibo asks you to confirm a contact, he listens without “Hey Jibo”. A ringing call ignores everything else, so “okay”, “yes” or other talk in the room will not answer it.
 
 Calls ring while TeleJibo is open. Turn on **Ring when closed** in Settings if you’d like Jibo to open TeleJibo and ring when someone calls.
 
 ## Privacy and permissions
 
-TeleJibo does not record calls. Your Telegram sign-in is stored encrypted on Jibo. Use **Sign out** in Settings to unlink him. Depending on your Telegram call privacy settings, the other person may see your network address.
+TeleJibo does not record calls. Your Telegram sign-in is kept in TeleJibo’s data folder on Jibo, with its key stored right next to it, so anyone who can read Jibo’s files could use it. Use **Sign out** in Settings to unlink him. Uninstalling TeleJibo does not sign Jibo out of Telegram, and its sign-in files stay on Jibo, so sign out first. You can also remove Jibo under **Settings → Devices** in Telegram, which is also where a sign-in from an older TeleJibo may still be listed. Depending on your Telegram call privacy settings, the other person may see your network address.
 
 BEacon asks for **Microphone** and **Camera** access so people can hear and see you on calls. Spoken answers use Jibo’s usual speech recognition. **Background** lets TeleJibo receive calls with **Ring when closed** enabled. The microphone and camera stay off while TeleJibo waits for a call in the background.
 
