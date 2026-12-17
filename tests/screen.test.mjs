@@ -440,3 +440,65 @@ test('"video call Anna" while TeleJibo is open looks for Anna, unless a call is 
     assert.deepEqual(busy.sent, [], 'a call in progress is not disturbed');
     f.screen.halt(); busy.screen.halt();
 });
+
+test('a quiet minute on the contacts screen leaves like a swipe down; a touch starts the minute again', t => {
+    t.mock.timers.enable({apis: ['setTimeout']});
+    const f = fixture(), exits = [];
+    f.screen.exit = options => exits.push(options);
+    f.screen.render();
+    t.mock.timers.tick(59000); assert.equal(exits.length, 0);
+    f.screen.onPan({isFinal: true});
+    t.mock.timers.tick(59000); assert.equal(exits.length, 0, 'a swipe on the contacts moved the end');
+    t.mock.timers.tick(1000);
+    assert.deepEqual(exits, [{noElementsOfSurprise: true}]);
+    assert.equal(f.screen.leaving, true);
+    t.mock.timers.tick(600000); assert.equal(exits.length, 1, 'once');
+});
+
+test('the minute runs on the contacts screen only: not in settings, a call or a question, and not after a close', t => {
+    t.mock.timers.enable({apis: ['setTimeout']});
+    const f = fixture(), exits = [];
+    f.screen.exit = options => exits.push(options);
+    f.screen.state = 'settings'; f.screen.render();
+    t.mock.timers.tick(300000); assert.equal(exits.length, 0, 'settings');
+    f.screen.state = 'ready'; f.screen.render();
+    t.mock.timers.tick(30000);
+    f.screen.confirm = {name: 'Alex'}; f.screen.render();
+    t.mock.timers.tick(300000); assert.equal(exits.length, 0, 'a contact to confirm');
+    f.screen.confirm = null; f.screen.render();
+    t.mock.timers.tick(59000); assert.equal(exits.length, 0, 'back on the contacts the minute is new');
+    f.screen.pendingCall = {user_id: 1, name: 'Alex', outgoing: true}; f.screen.render();
+    t.mock.timers.tick(300000); assert.equal(exits.length, 0, 'a call being set up');
+    f.screen.pendingCall = null; f.screen.render();
+    t.mock.timers.tick(59000); assert.equal(exits.length, 0);
+    f.screen.halt();
+    t.mock.timers.tick(300000); assert.equal(exits.length, 0, 'halted');
+});
+
+test('a close whose media release fails still takes the view off the face', async () => {
+    const f = fixture(), removed = [], view = f.screen.view;
+    f.controller.close = () => Promise.reject(Error('helper_stop_failed'));
+    const views = f.jibo.face.views;
+    Object.assign(views, {currentView: view, viewStackLength: 1, TRANSITION: {OUT: 'out'},
+        changeView(options, done) { removed.push(options.remove); done(); }});
+    await new Promise(resolve => f.screen.close(resolve));
+    assert.deepEqual(removed, [true]);
+    assert.equal(f.screen.view, null);
+    assert.ok(f.logs.some(line => /helper_stop_failed/.test(line)));
+});
+
+test('a tap on a contact restarts the minute, and a covered view waits another minute instead of leaving', t => {
+    t.mock.timers.enable({apis: ['setTimeout']});
+    const f = fixture(), exits = [];
+    f.screen.exit = options => exits.push(options);
+    f.screen.page = {users: [{id: 1, name: 'Alex', available: false}], offset: 0, total: 1};
+    f.screen.render();
+    t.mock.timers.tick(50000);
+    f.components.get('contact0').action.data.callback();
+    t.mock.timers.tick(59000); assert.equal(exits.length, 0, 'the tap moved the end');
+    f.screen.active = () => false;
+    t.mock.timers.tick(1000); assert.equal(exits.length, 0, 'covered by a Hey Jibo turn');
+    f.screen.active = () => true;
+    t.mock.timers.tick(59000); assert.equal(exits.length, 0);
+    t.mock.timers.tick(1000); assert.equal(exits.length, 1);
+});

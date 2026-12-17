@@ -96,7 +96,8 @@ function close() {
     if (closePromise) return closePromise;
     var pendingDial = skill && skill.outgoingRequest;
     setTracking(false); unbind();
-    closePromise = releaseMedia().then(function () {
+    // A media release that fails is logged by releaseMedia; the helper still has to stop.
+    closePromise = releaseMedia().catch(function () {}).then(function () {
         var current = session, mine = listener;
         listener = null;
         if (!current) return null;

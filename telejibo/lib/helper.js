@@ -9,15 +9,19 @@ var createLog = require('./log');
 
 var EVENTS = ['helper', 'authorization', 'contacts', 'avatar', 'call', 'media', 'media_stats', 'camera', 'status', 'error', 'signed_out'];
 var LOADER = '/lib/ld-linux-armhf.so.3';
+// Exists only on a robot (the simulator never creates it).
+var ROBOT_MARK = '/opt/jibo/Jibo/Skills';
 
-// BEacon writes package files without execute permission. Try to grant it to our own helper;
-// BEam 3.2.0 refuses that write (the package folder is not the skill's own section), so there
-// the normal start is through the dynamic loader, which only needs to read the file (D45).
+// BEacon writes package files without execute permission. On a robot BEam 3.2.0 does not let a
+// skill change that, so the helper starts through the dynamic loader, which only needs to read
+// it (D45). The simulator cannot run the loader and keeps modes, so there the file gets its bit.
 function launch(appRoot, options) {
     options = options || {};
     var file = options.fs || fs, bin = path.join(appRoot, 'bin'), executable = path.join(bin, 'telegram-helper');
     var mode = file.statSync(executable).mode;
-    if (!(mode & 64)) { try { file.chmodSync(executable, 488); mode = file.statSync(executable).mode; } catch (_) { /* refused */ } }
+    if (!(mode & 64) && !file.existsSync(ROBOT_MARK)) {
+        try { file.chmodSync(executable, 488); mode = file.statSync(executable).mode; } catch (_) { /* refused */ }
+    }
     if (mode & 64) return {command: executable, prefix: []};
     if (file.existsSync(options.loader || LOADER)) return {command: options.loader || LOADER, prefix: ['--library-path', bin, executable]};
     throw Error('helper_not_executable');

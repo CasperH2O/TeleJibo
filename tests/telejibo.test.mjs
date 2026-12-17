@@ -170,15 +170,23 @@ test('apiFile writes the bundled key privately, and an override wins whatever it
     assert.throws(() => credentials.apiFile(app, data));
 });
 
-test('helper launch grants execute permission, else uses the loader', () => {
+test('helper launch: a robot never changes the file mode and uses the loader; the simulator gives the exec bit', () => {
     const app = temp(), bin = path.join(app, 'bin', 'telegram-helper');
-    fs.mkdirSync(path.dirname(bin)); fs.writeFileSync(bin, 'x', {mode: 0o644});
+    fs.mkdirSync(path.dirname(bin)); fs.writeFileSync(bin, 'x'); fs.chmodSync(bin, 0o755);
     assert.deepEqual(Supervisor.launch(app), {command: bin, prefix: []});
-    assert.ok(fs.statSync(bin).mode & 0o100);
-    const refusing = {statSync: () => ({mode: 0o100644}), chmodSync: () => { throw Object.assign(Error('EPERM'), {code: 'EPERM'}); }, existsSync: () => true};
-    assert.deepEqual(Supervisor.launch(app, {fs: refusing, loader: '/lib/ld.so'}),
+    const calls = [];
+    const robot = {statSync: () => ({mode: 0o100644}), chmodSync: () => { calls.push('chmod'); }, existsSync: () => true};
+    assert.deepEqual(Supervisor.launch(app, {fs: robot, loader: '/lib/ld.so'}),
         {command: '/lib/ld.so', prefix: ['--library-path', path.join(app, 'bin'), bin]});
-    assert.throws(() => Supervisor.launch(app, {fs: Object.assign({}, refusing, {existsSync: () => false})}), /helper_not_executable/);
+    assert.deepEqual(calls, [], 'a skill may not change modes on a robot');
+    assert.throws(() => Supervisor.launch(app, {fs: Object.assign({}, robot, {existsSync: p => p === '/opt/jibo/Jibo/Skills'}), loader: '/none'}), /helper_not_executable/);
+    assert.deepEqual(calls, [], 'still no mode change when the loader is missing');
+    let mode = 0o100644;
+    const sim = {statSync: () => ({mode}), chmodSync: (file, m) => { calls.push(m); mode = 0o100000 | m; }, existsSync: () => false};
+    assert.deepEqual(Supervisor.launch(app, {fs: sim}), {command: bin, prefix: []});
+    assert.deepEqual(calls, [0o750]);
+    const refusing = {statSync: () => ({mode: 0o100644}), chmodSync: () => { throw Object.assign(Error('EPERM'), {code: 'EPERM'}); }, existsSync: p => p === '/lib/ld.so'};
+    assert.deepEqual(Supervisor.launch(app, {fs: refusing, loader: '/lib/ld.so'}).prefix[0], '--library-path');
 });
 
 test('supervisor starts the helper with private pipes and the heartbeat lease', () => {
@@ -598,6 +606,15 @@ test('controller retains failed native cleanup and retries it before opening new
     assert.equal(stops,2);
     assert.equal(medias.length,2);
     await controller.close();
+});
+
+test('controller: a media release that fails does not keep the helper running after close', async () => {
+    const {controller, medias, supervisor} = openController();
+    await controller.prepareMedia();
+    medias[0].stop = () => Promise.reject(Error('native_stop_failed'));
+    let stopped = 0; supervisor.stop = () => { ++stopped; return Promise.resolve(); };
+    await controller.close();
+    assert.equal(stopped, 1);
 });
 
 test('media: a broken microphone pipe to the helper releases the microphone and the speaker', () => {

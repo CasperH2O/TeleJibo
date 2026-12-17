@@ -5,7 +5,7 @@
 // live in layout.js. No DOM/chat UI, photo downloads, payload logs or media persistence.
 var path = require('path');
 var layout = require('./layout'), createArt = require('./art'), createLog = require('./log'), CallTone = require('./call-tone');
-var settings = require('./settings'), voice = require('./voice');
+var settings = require('./settings'), voice = require('./voice'), createIdle = require('./idle');
 var C = layout.color, T = layout.text, B = layout.buttons;
 
 var STOCK_ICON = function (name) { return 'core://resources/actionIcons/' + name + '.png'; };
@@ -21,6 +21,8 @@ var CALL = {
 var ORIENTATION_ICON = {auto: OWN_ICON('rotate'), landscape: OWN_ICON('landscape'), portrait: OWN_ICON('portrait')};
 // ms to wait for a contacts page's names before judging what has come.
 var PAGE_WAIT = 5000;
+// ms of nobody touching the contacts screen before TeleJibo gives Jibo back.
+var IDLE_CLOSE = 60000;
 function capital(value) { return value.charAt(0).toUpperCase() + value.slice(1); }
 function callFailure(value) {
     if (value.discard_reason === 'declined_or_busy') return T.callDeclined;
@@ -44,6 +46,13 @@ module.exports = function createScreen(jibo, BeSkill, controller, qrFactory) {
             this.mediaState = 'connecting'; this.screen = null; this.callStarted = 0; this.clock = null; this.preparing = false;
             this.pendingCall = null; this.preparation = null; this.canceling = false; this.outgoingRequest = false;
             this.dialContact = null; this.failedCall = null;
+            var self = this;
+            this.idle = createIdle({ms: IDLE_CLOSE, onIdle: function () {
+                if (self.screen !== 'contacts' || self.leaving || self.closing) return;
+                // Covered by a "Hey Jibo" turn or a transition: the person is busy with Jibo, so wait another minute.
+                if (!self.active()) { self.idle.watch(true); return; }
+                self.leave();
+            }});
             this.callTone = new CallTone(jibo, this.diagnostics);
             // An incoming call rings until it is answered, declined or gone.
             this.ringTone = new CallTone(jibo, this.diagnostics, {src: 'jibo-anim-db-animations://audio/device/ds_double_pulse_01.m4a', volume: 0.7});
@@ -305,7 +314,7 @@ module.exports = function createScreen(jibo, BeSkill, controller, qrFactory) {
             var self = this, components = [], L = layout;
             this.groups = {}; this.labels = {}; this.fills = {}; this.sliding = []; this.cache = new Map();
             function join(group, id) { (self.groups[group] || (self.groups[group] = [])).push(id); }
-            function callback(fn) { return {type: views.ActionData.CALLBACK, data: {callback: function () { if (self.active() && !self.moving()) fn(); }}}; }
+            function callback(fn) { return {type: views.ActionData.CALLBACK, data: {callback: function () { self.idle.poke(); if (self.active() && !self.moving()) fn(); }}}; }
             function label(group, id, text, x, y, size, width, options) {
                 options = options || {};
                 var align = options.align || 'center', fill = options.fill || C.text;
@@ -664,6 +673,7 @@ module.exports = function createScreen(jibo, BeSkill, controller, qrFactory) {
             });
             if (screen !== 'contacts' && (this.dragging || this.animation)) { this.dragging = null; this.animation = null; this.slide = {x: 0, velocity: 0, target: 0}; }
             this.panning(screen === 'contacts');
+            this.idle.watch(screen === 'contacts');
             // On the contacts screen the line under the pager tells of a call that rang unseen.
             // On the settings screen it says what the background choice does, unless there is news.
             var note = screen === 'contacts' ? (this.missed ? T.missedFrom + (this.missed.name || '').trim() : this.notice) :
@@ -826,6 +836,7 @@ module.exports = function createScreen(jibo, BeSkill, controller, qrFactory) {
             else if (this.pan) { touch.removeGesture(gesture.PAN); this.pan = null; this.dragging = null; }
         }
         onPan(event) {
+            this.idle.poke();
             if (this.screen !== 'contacts' || !this.active() || this.turning) { if (this.dragging) { this.dragging = null; this.settle(0); } return; }
             if (!this.dragging) {
                 if (event.isFinal) return;
@@ -886,7 +897,7 @@ module.exports = function createScreen(jibo, BeSkill, controller, qrFactory) {
             if (this.decor) this.decor.ghosts.forEach(function (ghost) { ghost.sprite.x = ghost.x + offset; });
         }
         halt() {
-            this.callTone.stop(); this.ringTone.stop(); this.hear(null); this.dropSearch(); this.confirm = null; this.pendingCall = null; this.preparation = null; this.preparing = false;
+            this.idle.stop(); this.callTone.stop(); this.ringTone.stop(); this.hear(null); this.dropSearch(); this.confirm = null; this.pendingCall = null; this.preparation = null; this.preparing = false;
             this.dialContact = null; this.failedCall = null;
             this.panning(false); this.animation = null; this.dragging = null;
             if (this.turning) { clearTimeout(this.turning.timer); this.turning = null; }
@@ -908,7 +919,11 @@ module.exports = function createScreen(jibo, BeSkill, controller, qrFactory) {
             this.disposeVideo();
             this.render();
             // Painted textures go once the view (and every sprite using them) is gone.
-            this.closing = controller.close().then(function () {
+            // Whatever controller.close reports, the view must go, or the next open finds a view
+            // that is no longer on the face and draws nothing.
+            this.closing = controller.close().catch(function (error) {
+                self.diagnostics.error('close: ' + (error && error.message || error));
+            }).then(function () {
                 var views = jibo.face.views, view = self.view;
                 if (!view) return;
                 if (views.currentView !== view) {
