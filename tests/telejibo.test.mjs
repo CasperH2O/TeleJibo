@@ -204,7 +204,7 @@ test('supervisor starts the helper with private pipes and the heartbeat lease', 
     assert.equal(s.start(), true);
     const [cmd, args, options] = calls[0];
     assert.equal(cmd, '/app/bin/telegram-helper');
-    assert.deepEqual(args, ['--api-file', '/data/api.json', '--state-dir', '/data/account', '--require-heartbeat', '--pipe-media']);
+    assert.deepEqual(args, ['--api-file', '/data/api.json', '--state-dir', '/data/account', '--app-version', require('../telejibo/package.json').version, '--require-heartbeat', '--pipe-media']);
     assert.equal(options.stdio.length, 7);
     assert.equal(options.env.LD_LIBRARY_PATH, '/app/bin');
     const events = [];

@@ -259,7 +259,7 @@ public:
         audio = std::make_shared<AudioSink>(pipeMedia);
         if (pipeMedia) microphone = std::make_shared<Microphone>();
         capture = std::shared_ptr<tgcalls::VideoCaptureInterface>(tgcalls::VideoCaptureInterface::Create(tgcalls::StaticThreads::getThreads(), "synthetic"));
-        // The robot camera stays off until the person turns it on for this call.
+        // The robot camera stays off until the skill turns it on for this call (call.camera).
         if (pipeMedia) capture->setState(tgcalls::VideoState::Inactive);
         tgcalls::Descriptor descriptor{
             .version = version,
@@ -357,19 +357,24 @@ int main(int argc, char **argv) {
     if (setrlimit(RLIMIT_CORE, &noCore) != 0 || prctl(PR_SET_DUMPABLE, 0, 0, 0, 0) != 0) return 70;
     std::signal(SIGPIPE, SIG_IGN); std::signal(SIGTERM, interrupt); std::signal(SIGINT, interrupt);
     fs::path apiFile, stateDir;
+    // What Telegram's Devices list shows for this session: the skill passes its package version.
+    std::string appVersion = "development";
     bool synthetic = false, pipeMedia = false, relayOnly = false, requireHeartbeat = false;
     for (int i = 1; i < argc; ++i) {
         std::string arg = argv[i];
         if (arg == "--api-file" && i+1 < argc) apiFile = argv[++i];
         else if (arg == "--state-dir" && i+1 < argc) stateDir = argv[++i];
+        else if (arg == "--app-version" && i+1 < argc) appVersion = argv[++i];
         else if (arg == "--synthetic-media") synthetic = true;
         else if (arg == "--pipe-media") pipeMedia = true;
         else if (arg == "--relay-only") relayOnly = true;
         else if (arg == "--require-heartbeat") requireHeartbeat = true;
         else return 64;
     }
-    if (apiFile.empty() || stateDir.empty()) {
-        std::fputs("Usage: telegram-helper --api-file PRIVATE_JSON --state-dir PRIVATE_DIRECTORY [--synthetic-media]\n", stderr);
+    const bool versionOk = !appVersion.empty() && appVersion.size() <= 32 &&
+        appVersion.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.+-") == std::string::npos;
+    if (apiFile.empty() || stateDir.empty() || !versionOk) {
+        std::fputs("Usage: telegram-helper --api-file PRIVATE_JSON --state-dir PRIVATE_DIRECTORY [--app-version VERSION] [--synthetic-media]\n", stderr);
         return 64;
     }
     int client = 0;
@@ -411,7 +416,7 @@ int main(int argc, char **argv) {
             {"files_directory", (stateDir / "files").string()}, {"database_encryption_key", encode(reinterpret_cast<const uint8_t*>(databaseKey.data()), databaseKey.size())},
             {"use_file_database", false}, {"use_chat_info_database", false}, {"use_message_database", false}, {"use_secret_chats", false},
             {"api_id", double(apiId)}, {"api_hash", api["api_hash"]}, {"system_language_code", "en"},
-            {"device_model", "JIBO"}, {"system_version", "BEam"}, {"application_version", "0.1.0"}};
+            {"device_model", "JIBO"}, {"system_version", "BEam"}, {"application_version", appVersion}};
         OPENSSL_cleanse(databaseKey.data(), databaseKey.size());
         fcntl(STDOUT_FILENO, F_SETFL, fcntl(STDOUT_FILENO, F_GETFL) | O_NONBLOCK);
         fcntl(STDIN_FILENO, F_SETFL, fcntl(STDIN_FILENO, F_GETFL) | O_NONBLOCK);

@@ -6,6 +6,7 @@
 var childProcess = require('child_process'), events = require('events'), fs = require('fs'), path = require('path');
 var StringDecoder = require('string_decoder').StringDecoder;
 var createLog = require('./log');
+var VERSION = require('../package.json').version;
 
 var EVENTS = ['helper', 'authorization', 'contacts', 'avatar', 'call', 'media', 'media_stats', 'camera', 'status', 'error', 'signed_out'];
 var LOADER = '/lib/ld-linux-armhf.so.3';
@@ -42,7 +43,8 @@ class Supervisor extends events.EventEmitter {
         var options = this.options, self = this, spec;
         try { spec = (options.launch || launch)(options.appRoot); }
         catch (_) { this.log.error('helper_not_executable'); this.emit('failure', 'helper_not_executable'); return false; }
-        var args = spec.prefix.concat(['--api-file', options.apiFile, '--state-dir', options.stateDir, '--require-heartbeat']);
+        // The version is what Telegram's Devices list shows for this robot.
+        var args = spec.prefix.concat(['--api-file', options.apiFile, '--state-dir', options.stateDir, '--app-version', VERSION, '--require-heartbeat']);
         if (options.media) args.push('--pipe-media');
         var spawn = options.spawn || childProcess.spawn;
         // BEam refuses a program the skill has no run-programs permission for by throwing here.

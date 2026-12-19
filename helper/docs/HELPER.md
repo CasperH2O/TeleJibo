@@ -14,6 +14,10 @@ Use file mode 0600 and private directory mode 0700. The state directory's parent
 must exist. Keep the API file outside the account directory and outside Git.
 The TeleJibo skill keeps the file at `<dataRoot>/api.json`.
 
+`--app-version <version>` is the application version Telegram shows for this session under
+Settings, Devices (letters, digits, `.`, `+` and `-`, at most 32 characters). The skill passes
+its package version; without the argument the session shows `development`.
+
 Commands are JSON lines such as `{"method":"status"}`, `{"method":"contacts","offset":0}`,
 `{"method":"logout"}` and `{"method":"close"}`. Authorization events carry the
 current QR link or password-required state. Contacts are ordered by your main chat
@@ -73,7 +77,9 @@ used and the header lets the helper find the next whole record after a partial o
 
 Calls stay refused until the app sends `{"method":"media.ready","enabled":true}`,
 which it does only after its microphone has delivered audio and the camera is
-known to be there. The camera starts off for every call. Stale input is discarded
+known to be there. The helper sends no camera until `{"method":"call.camera","enabled":true}`;
+the skill sends that as soon as a call connects, and the person can turn the camera off and on
+with the call's camera button. Stale input is discarded
 when a call starts or the camera is switched on, and output queues are bounded and
 drop rather than block. Microphone input is a small jitter buffer: it starts playing
 once 60 ms waits; running dry means a new 60 ms wait, counted as an underrun when
