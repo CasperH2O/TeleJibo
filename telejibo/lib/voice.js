@@ -2,7 +2,7 @@
 'use strict';
 // Voice for TeleJibo: who the person asked to call ("Hey Jibo, video call Anna"), which
 // contact that is, and short spoken answers while a question is on screen ("yes", "no",
-// "answer", "decline"; a ringing call accepts only a short command, see ringDecision).
+// "answer", "decline"; only a short answer counts, see ringDecision and confirmDecision).
 // Listening uses Jibo's own speech turn (jibo.jetstream), only while such a question shows,
 // and never while a call's microphone is open. What is heard is used at once and not kept.
 // Runs on the robot's Node 6: ES2015 only.
@@ -80,7 +80,6 @@ function match(said, contacts) {
     });
     return best ? {contact: best, score: score, certain: !tied} : null;
 }
-var YES = ['yes', 'yeah', 'yep', 'yup', 'sure', 'ok', 'okay', 'call', 'do it', 'go ahead', 'please do', 'answer', 'accept', 'pick up', 'pick it up', 'take it'];
 var NO = ['no', 'nope', 'nah', 'cancel', 'stop', 'never mind', 'nevermind', 'decline', 'reject', 'ignore', 'hang up', 'not now', "don't", 'do not'];
 // A ringing call listens without "Hey Jibo", so a TV or a chat in the room must not be able to
 // answer it or hang up on the caller: the whole utterance, minus filler words, has to be one
@@ -88,21 +87,31 @@ var NO = ['no', 'nope', 'nah', 'cancel', 'stop', 'never mind', 'nevermind', 'dec
 var RING_YES = ['answer', 'accept', 'pick up'];
 var RING_NO = ['decline', 'reject', 'ignore', 'hang up', 'no', 'not now'];
 var RING_FILLER = ['please', 'hey', 'jibo', 'it', 'the', 'this', 'that', 'call'];
+function without(said, filler) {
+    return said.split(' ').filter(function (word) { return filler.indexOf(word) < 0; }).join(' ');
+}
 function ringDecision(text) {
-    var rest = words(text).split(' ').filter(function (word) { return RING_FILLER.indexOf(word) < 0; }).join(' ');
+    var rest = without(words(text), RING_FILLER);
     if (RING_YES.indexOf(rest) >= 0) return 'yes';
     if (RING_NO.indexOf(rest) >= 0) return 'no';
     return null;
 }
-// 'yes', 'no' or null for what was said. A refusal wins: "no, don't answer" is a no.
-// `ringing`: the stricter ringing-call rule above.
-function decision(text, ringing) {
-    if (ringing) return ringDecision(text);
-    var said = ' ' + words(text) + ' ';
-    function has(list) { return list.some(function (phrase) { return said.indexOf(' ' + phrase + ' ') >= 0; }); }
-    if (has(NO)) return 'no';
-    if (has(YES)) return 'yes';
-    return null;
+// The "Video call?" question listens without "Hey Jibo" too, and a yes dials: the whole
+// utterance, minus filler words and the contact's own name, has to be a short yes ("yes",
+// "yeah, call", "do it", "yes, call Anna"). "okay", "sure" and "I will call you later" do
+// nothing. A refusal anywhere in what was said drops the question: that dials nobody.
+var CONFIRM_YES = /^(?:(?:yes|yeah|yep|yup)(?: (?:call|do it|go ahead))?|call|do it|go ahead)$/;
+var CONFIRM_FILLER = ['please', 'hey', 'jibo', 'them', 'him', 'her', 'now', 'video'];
+function confirmDecision(text, name) {
+    var said = words(text), spaced = ' ' + said + ' ';
+    if (NO.some(function (phrase) { return spaced.indexOf(' ' + phrase + ' ') >= 0; })) return 'no';
+    var called = words(name);
+    return CONFIRM_YES.test(without(said, CONFIRM_FILLER.concat(called.split(' '), plain(called).split(' ')))) ? 'yes' : null;
+}
+// 'yes', 'no' or null for what was said while a question shows. `mode`: 'ring' for a ringing
+// call, 'confirm' for the question before dialling `name`.
+function decision(text, mode, name) {
+    return mode === 'ring' ? ringDecision(text) : confirmDecision(text, name);
 }
 
 // Repeated short listening turns until stop() or `heard(text)` returns true.

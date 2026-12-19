@@ -290,7 +290,7 @@ module.exports = function createScreen(jibo, BeSkill, controller, qrFactory) {
             this.listening = mode; this.listener.stop();
             if (!mode) return;
             this.listener.start(function (text) {
-                var said = voice.decision(text, mode === 'ring');
+                var said = voice.decision(text, mode, self.confirm && self.confirm.name);
                 if (!said || self.listening !== mode || !self.active()) return false;
                 self.diagnostics.info('voice: heard', said, 'for', mode);
                 if (said === 'yes') self.answer(); else self.cancelCall();
