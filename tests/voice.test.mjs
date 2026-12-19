@@ -53,6 +53,9 @@ test('voice: the question before dialling takes only a short yes; a refusal anyw
     for (const said of ['Yes', 'yes please', 'Yeah.', 'yep', 'yup', 'call', 'Call them', 'call her now', 'yeah, call', 'do it', 'yes, do it', 'go ahead', 'Hey Jibo, yes',
         'video call', 'call Anna', 'yes, call Anna Lee', 'Anna, yes']) assert.equal(voice.decision(said, 'confirm', 'Anna Lee'), 'yes', said);
     assert.equal(voice.decision('yes call zoe', 'confirm', 'Zoë'), 'yes', 'a name heard without its accent');
+    // The name as the search may have heard it: a sound-alike, a first name, the start of one.
+    for (const [said, name] of [['yes call jon', 'John Smith'], ['Yes, call Kasper', 'Casper'], ['yes call ann', 'Anna Lee'], ['call zoe', 'Zoë Lee']]) assert.equal(voice.decision(said, 'confirm', name), 'yes', said);
+    for (const [said, name] of [['yes call rob', 'Bob'], ['call', 'Callum'], ['yes', 'Yes Man']]) assert.equal(voice.decision(said, 'confirm', name), null, said + ' for ' + name);
     for (const said of ['no', 'Cancel.', 'never mind', "no, don't call", 'not now', 'stop', "yes, no, don't", 'hang up']) assert.equal(voice.decision(said, 'confirm', 'Anna Lee'), 'no', said);
     for (const said of ['', 'okay', 'OK!', 'sure', 'is that a call', 'the answer is 42', 'take it easy', 'do it later', 'i will call you later', 'yes I called her yesterday',
         'call Bob', 'Anna', 'Anna Lee', 'answer', 'pick up', 'what time is it', 'maybe', 'know', 'yes yes call call']) assert.equal(voice.decision(said, 'confirm', 'Anna Lee'), null, said);
@@ -125,6 +128,10 @@ function screenFixture(pages, {staged = false, failing = false} = {}) {
     for (const item of screen.config(jibo.face.views).componentConfigs) components.set(item.id, {...item, display: {visible: true}});
     screen.view = {getComponentById: id => components.get(id)};
     screen.ensureDecor = () => false; screen.panning = () => {}; screen.ticking = () => {}; screen.active = () => true;
+    // A contacts page the stand-in helper still has under way must not wake a halted screen:
+    // its quiet-minute timer would keep the test run alive for a minute.
+    const halt = screen.halt.bind(screen);
+    screen.halt = () => { halt(); screen.leaving = true; };
     return {screen, sent, components, turns: s.turns};
 }
 const person = (id, name, available = true) => ({id, name, available});

@@ -97,16 +97,17 @@ function ringDecision(text) {
     return null;
 }
 // The "Video call?" question listens without "Hey Jibo" too, and a yes dials: the whole
-// utterance, minus filler words and the contact's own name, has to be a short yes ("yes",
-// "yeah, call", "do it", "yes, call Anna"). "okay", "sure" and "I will call you later" do
-// nothing. A refusal anywhere in what was said drops the question: that dials nobody.
+// utterance, minus filler words and the contact's name, has to be a short yes ("yes",
+// "yeah, call", "do it", "yes, call Anna"). The name counts as it is heard, the way the search
+// found the contact ("Jon" for John). "okay", "sure" and "I will call you later" do nothing.
+// A refusal anywhere in what was said drops the question: that dials nobody.
 var CONFIRM_YES = /^(?:(?:yes|yeah|yep|yup)(?: (?:call|do it|go ahead))?|call|do it|go ahead)$/;
 var CONFIRM_FILLER = ['please', 'hey', 'jibo', 'them', 'him', 'her', 'now', 'video'];
 function confirmDecision(text, name) {
     var said = words(text), spaced = ' ' + said + ' ';
     if (NO.some(function (phrase) { return spaced.indexOf(' ' + phrase + ' ') >= 0; })) return 'no';
-    var called = words(name);
-    return CONFIRM_YES.test(without(said, CONFIRM_FILLER.concat(called.split(' '), plain(called).split(' ')))) ? 'yes' : null;
+    var rest = without(said, CONFIRM_FILLER).split(' ').filter(function (word) { return !fit(word, name); }).join(' ');
+    return CONFIRM_YES.test(rest) ? 'yes' : null;
 }
 // 'yes', 'no' or null for what was said while a question shows. `mode`: 'ring' for a ringing
 // call, 'confirm' for the question before dialling `name`.
