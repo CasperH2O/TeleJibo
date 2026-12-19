@@ -23,13 +23,19 @@
     },
     {
       "name": "openssl.tar.gz",
-      "url": "https://codeload.github.com/openssl/openssl/tar.gz/refs/tags/openssl-3.5.10",
-      "sha256": "e828336126e9435ae3a2e066efc0b1c9126a3bfe253454d34d2571d998cac8c1"
+      "repository": "openssl/openssl",
+      "tag": "openssl-3.5.10",
+      "commit": "938b2b47eb2a7c2d12fd0f23aa14b560249883ca",
+      "url": "https://codeload.github.com/openssl/openssl/tar.gz/938b2b47eb2a7c2d12fd0f23aa14b560249883ca",
+      "sha256": "d02b6e969838d102887af8f3956e2710472dae2a070b4d943f5c76d1885a5672"
     },
     {
       "name": "zlib.tar.gz",
-      "url": "https://codeload.github.com/madler/zlib/tar.gz/refs/tags/v1.3.2",
-      "sha256": "b99a0b86c0ba9360ec7e78c4f1e43b1cbdf1e6936c8fa0f6835c0cd694a495a1"
+      "repository": "madler/zlib",
+      "tag": "v1.3.2",
+      "commit": "da607da739fa6047df13e66a2af6b8bec7c2a498",
+      "url": "https://codeload.github.com/madler/zlib/tar.gz/da607da739fa6047df13e66a2af6b8bec7c2a498",
+      "sha256": "b9258cf6254e7f7c37f1cd61dba943a1c5ea3cff5718c789834dac359094f5f7"
     },
     {
       "name": "gperf.deb",

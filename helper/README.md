@@ -53,7 +53,9 @@ python3 stage.py                            # data/payload/ for the packager
 
 `build-media.py --dependencies-only` builds only the codecs; `--engine-only` rebuilds
 just the helper from existing codec outputs. Keep generated CMake directories where
-they were created: they contain absolute paths. `python3 verify-media-sources.py`
+they were created: they contain absolute paths. After a pin changes, remove that source's
+archive from `data/downloads/` and its folder under `data/media-src/` or `data/deps/`;
+the fetch scripts refuse a download or folder that no longer matches its pin. `python3 verify-media-sources.py`
 checks the downloaded sources and the FFmpeg patch in `media/patches/`.
 
 ## Tests
