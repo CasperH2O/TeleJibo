@@ -33,6 +33,10 @@ python3 stage.py            # writes helper/data/payload/
 `payload/stage.json`. The packager refuses a payload whose binaries differ from
 that record, or one built from older helper source than the tree it packages.
 
+`tools/release-build.sh [--jobs N] [--api-file <private>/api.json]` runs everything
+on this page in order: the tests, the helper build, the helper's host tests and
+the packager. The release workflow runs that same file.
+
 ## Artwork
 
 ```sh
@@ -72,10 +76,30 @@ in `telejibo/helper/`. The packager checks BEacon's limits (32 MB compressed,
 
 ## Release (BEacon Store)
 
+The release ZIP is not built on a developer's machine. The workflow
+`.github/workflows/release.yml` builds it on a clean GitHub runner from the tag
+alone, with `tools/release-build.sh`, runs the helper's ARM programs under qemu,
+and signs a build attestation for the ZIP and the two helper binaries.
+
 1. Bump `version` in both `manifest.json` and `telejibo/package.json`, and
    `supported` if TeleJibo needs a newer BEam.
-2. Tag the commit, publish a GitHub release (not a draft or prerelease) and
-   attach `dist/TeleJibo.zip`. The Store prefers the attached ZIP; the tag's
-   source ZIP has no helper, so it cannot work.
-3. The Store reads `manifest.json`, `README.md` and `banner.png` from the tag.
+2. Push the commit, then tag it `v<version>` and push the tag. The workflow
+   refuses a tag that differs from the version in `manifest.json`.
+3. When the run is done there is a draft release with `TeleJibo.zip` attached and
+   its SHA-256 in the text. Install that ZIP on a robot and test it.
+4. Publish the draft (not as a prerelease). The Store prefers the attached ZIP;
+   the tag's source ZIP has no helper, so it cannot work.
+5. The Store reads `manifest.json`, `README.md` and `banner.png` from the tag.
    Listing in the official storefront is up to its maintainers.
+
+The workflow takes the publisher's Telegram app key from the repository secret
+`TELEGRAM_API_JSON` (the contents of `api.json`); a tag run without it fails.
+**Actions → Release build → Run workflow** builds any branch the same way and
+keeps the ZIP as a run artifact, without a release.
+
+Anyone can check that a downloaded ZIP came from that workflow and which commit
+it was built from:
+
+```sh
+gh attestation verify TeleJibo.zip --repo CasperH2O/TeleJibo
+```

@@ -1,0 +1,121 @@
+# Builds TeleJibo.zip from this repository alone, on a clean machine: the unit tests, the
+# Telegram helper from its pinned sources, the package (tools/release-build.sh). Every run
+# attests the ZIP and the two helper binaries and keeps the ZIP as a run artifact; a pushed
+# version tag also puts the ZIP on a draft release. See docs/BUILD.md.
+name: Release build
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-build-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    permissions:
+      contents: write       # the draft release
+      id-token: write       # signs the attestation
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - name: The tag is the version in manifest.json
+        if: github.ref_type == 'tag'
+        run: |
+          version="$(python3 -c "import json; print(json.load(open('manifest.json'))['version'])")"
+          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match manifest.json version $version"
+            exit 1
+          fi
+
+      # The publisher's Telegram app key, kept out of Git. A manual run without it builds a
+      # ZIP without a key; a release never does.
+      - name: Telegram app key
+        id: key
+        env:
+          TELEGRAM_API_JSON: ${{ secrets.TELEGRAM_API_JSON }}
+        run: |
+          if [ -n "$TELEGRAM_API_JSON" ]; then
+            umask 077
+            printf '%s' "$TELEGRAM_API_JSON" > "$RUNNER_TEMP/api.json"
+            python3 -c "import json, sys; print('::add-mask::' + str(json.load(open(sys.argv[1]))['api_hash']))" "$RUNNER_TEMP/api.json"
+            echo "file=$RUNNER_TEMP/api.json" >> "$GITHUB_OUTPUT"
+          elif [ "$GITHUB_REF_TYPE" = tag ]; then
+            echo "::error::A release needs the TELEGRAM_API_JSON repository secret"
+            exit 1
+          fi
+
+      - name: Build
+        env:
+          API_FILE: ${{ steps.key.outputs.file }}
+        run: |
+          if [ -n "$API_FILE" ]; then
+            tools/release-build.sh --jobs "$(nproc)" --api-file "$API_FILE"
+          else
+            tools/release-build.sh --jobs "$(nproc)"
+          fi
+
+      # The programs are ARMv7: run them under qemu with Ubuntu's ARM C library. The helper
+      # without arguments must load its library and answer with its usage code.
+      - name: Run the helper's ARM programs
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends qemu-user libc6-armhf-cross
+          arm() { qemu-arm -L /usr/arm-linux-gnueabihf -E LD_LIBRARY_PATH="$1" "${@:2}"; }
+          code=0; arm "$PWD/helper/data/payload/bin" helper/data/payload/bin/telegram-helper || code=$?
+          if [ "$code" != 64 ]; then echo "::error::telegram-helper answered $code, expected 64"; exit 1; fi
+          arm "$PWD/helper/data/release-runtime" helper/data/media-build/engine/video-frame-test
+          arm "$PWD/helper/data/release-runtime" helper/data/media-build/engine/engine-loopback-test 5
+
+      - name: Checksums
+        run: |
+          {
+            echo '### TeleJibo build'
+            echo '```'
+            sha256sum helper/data/payload/bin/* dist/TeleJibo.zip
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8  # v4.2.2
+        with:
+          subject-path: |
+            dist/TeleJibo.zip
+            helper/data/payload/bin/*
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          path: dist/TeleJibo.zip
+          archive: false
+          if-no-files-found: error
+
+      # A draft: the publisher tests this ZIP on a robot, then publishes the release.
+      - name: Draft release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sum="$(sha256sum dist/TeleJibo.zip | cut -d' ' -f1)"
+          {
+            echo "Built by the [release workflow]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID) from this tag."
+            echo
+            echo "SHA-256 of TeleJibo.zip: \`$sum\`"
+            echo
+            echo "Check where it was built: \`gh attestation verify TeleJibo.zip --repo $GITHUB_REPOSITORY\`"
+          } > "$RUNNER_TEMP/notes.md"
+          gh release create "$GITHUB_REF_NAME" dist/TeleJibo.zip --repo "$GITHUB_REPOSITORY" --draft --verify-tag \
+            --title "TeleJibo ${GITHUB_REF_NAME#v}" --notes-file "$RUNNER_TEMP/notes.md"
