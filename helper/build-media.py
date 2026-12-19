@@ -12,6 +12,7 @@ import time
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+import build_env  # noqa: E402
 import media_patches  # noqa: E402
 REPO = HERE
 DATA = HERE / 'data'
@@ -21,7 +22,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--dependencies-only', action='store_true')
     parser.add_argument('--engine-only', action='store_true', help='Reuse previously built codec dependencies')
+    build_env.jobs_argument(parser)
     args = parser.parse_args()
+    jobs = str(args.jobs)
     pins = json.loads((HERE / 'pins.json').read_text())
     for name in ['zig', 'make', 'strip']:
         pin = pins['tools'][name]
@@ -48,7 +51,7 @@ def main():
             body += 'args=()\nfor arg in "$@"; do args+=("${arg/#-mcpu=cortex-a15/-mcpu=cortex_a15}"); done\nset -- "${args[@]}"\n'
             body += 'link=true\nfor arg in "$@"; do case "$arg" in -c|-E|-S|--version|-dumpmachine) link=false;; esac; done\nextra=()\n'
             body += 'if "$link"; then extra+=(' + shlex.quote('-Wl,-T,' + str(layout)) + '); fi\n'
-            flags = ' -target arm-linux-gnueabihf.2.17 -mcpu=cortex_a15 "${extra[@]}"'
+            flags = ' -target arm-linux-gnueabihf.2.17 -mcpu=cortex_a15 ' + shlex.quote(build_env.path_flag()) + ' "${extra[@]}"'
         body += 'exec ' + shlex.quote(str(zig)) + ' ' + language + flags + ' "$@"\n'
         (wrappers / name).write_text(body)
         (wrappers / name).chmod(0o755)
@@ -61,7 +64,7 @@ def main():
            'HOME': str(work / 'home'), 'LANG': 'C', 'LC_ALL': 'C',
            'ZIG_GLOBAL_CACHE_DIR': str(DATA / 'zig-cache'),
            'CC': str(wrappers / 'cc'), 'CXX': str(wrappers / 'cxx'),
-           'AR': str(wrappers / 'ar'), 'RANLIB': str(wrappers / 'ranlib')}
+           'AR': str(wrappers / 'ar'), 'RANLIB': str(wrappers / 'ranlib')} | build_env.environment()
     steps = []
 
     def run(name, command, cwd=work, extra=None):
@@ -70,7 +73,7 @@ def main():
         print(name, flush=True)
         start = time.monotonic()
         with (work / 'logs' / (name + '.log')).open('w') as log:
-            result = subprocess.run(['timeout', '--kill-after=10s', '30m', *map(str, command)],
+            result = subprocess.run(['timeout', '--kill-after=10s', build_env.STEP_LIMIT, *map(str, command)],
                                     cwd=cwd, env=env | (extra or {}), stdout=log, stderr=subprocess.STDOUT)
         steps.append({'step': name, 'exit': result.returncode, 'seconds': round(time.monotonic() - start, 2)})
         (work / 'result.json').write_text(json.dumps(steps, indent=2) + '\n')
@@ -95,7 +98,7 @@ def main():
     for name, flags in [('opus', ['-DOPUS_BUILD_TESTING=OFF', '-DOPUS_BUILD_PROGRAMS=OFF']),
                         ('jpeg', ['-DENABLE_SHARED=OFF', '-DWITH_SIMD=OFF', '-DWITH_TURBOJPEG=OFF'])]:
         run(name + '-configure', [*common, '-S', source / name, '-B', work / name, *flags])
-        run(name + '-build', [cmake, '--build', work / name, '-j', '8'])
+        run(name + '-build', [cmake, '--build', work / name, '-j', jobs])
         run(name + '-install', [cmake, '--install', work / name])
     vpx = work / 'vpx'
     vpx.mkdir(exist_ok=True)
@@ -103,13 +106,13 @@ def main():
         '--enable-pic', '--disable-examples', '--disable-tools', '--disable-docs', '--disable-unit-tests',
         '--disable-shared', '--enable-static', '--disable-runtime-cpu-detect', '--disable-neon-asm'], vpx,
         {'AS': str(wrappers / 'cc'), 'LD': str(wrappers / 'cc')})
-    run('vpx-build', [make, '-j8'], vpx)
+    run('vpx-build', [make, '-j' + jobs], vpx)
     run('vpx-install', [make, 'install'], vpx)
     # OpenH264's makefiles build in-tree. Work only in an ignored copy.
     h264 = work / 'openh264'
     if not h264.exists():
         shutil.copytree(source / 'openh264', h264)
-    run('openh264-build', [make, '-j8', 'libopenh264.a', 'OS=linux', 'ARCH=arm',
+    run('openh264-build', [make, '-j' + jobs, 'libopenh264.a', 'OS=linux', 'ARCH=arm',
         'USE_ASM=No', 'BUILDTYPE=Release', 'CXX=' + str(wrappers / 'cxx'),
         'CC=' + str(wrappers / 'cc'), 'AR=' + str(wrappers / 'ar')], h264)
     (prefix / 'include/wels').mkdir(parents=True, exist_ok=True)
@@ -130,7 +133,7 @@ def main():
         '--disable-everything', '--disable-programs', '--disable-doc', '--disable-debug',
         '--disable-network', '--disable-autodetect', '--disable-shared', '--enable-static',
         '--enable-pic', '--enable-decoder=h264,hevc', '--enable-parser=h264,hevc'], ffmpeg)
-    run('ffmpeg-build', [make, '-j8'], ffmpeg)
+    run('ffmpeg-build', [make, '-j' + jobs], ffmpeg)
     run('ffmpeg-install', [make, 'install'], ffmpeg)
     # Populate only empty/marked archive submodule directories. Copies preserve
     # tg_owt's include paths using libsrtp/../libsrtp_config; symlinks don't.
@@ -158,7 +161,7 @@ def main():
         '-DMEDIA_SOURCE=' + str(source), '-DMEDIA_PREFIX=' + str(prefix),
         '-DTDLIB_LIBRARY=' + str(runtime),
         '-DTDLIB_PREFIX=' + str(DATA / 'prefix')])
-    run('engine-build', [cmake, '--build', work / 'engine', '-j', '8'])
+    run('engine-build', [cmake, '--build', work / 'engine', '-j', jobs])
 
 
 if __name__ == '__main__':

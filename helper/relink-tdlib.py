@@ -12,9 +12,12 @@ from pathlib import Path
 import shlex
 import shutil
 import subprocess
+import sys
 import time
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import build_env  # noqa: E402
 REPO = HERE
 DATA = HERE / 'data'
 # The package limits that matter (32 MB ZIP, 64 MB unpacked) are checked by tools/package.py; this only
@@ -27,6 +30,7 @@ def main():
     parser.add_argument('--optimize-json', action='store_true', help='Recompile only the generated JSON adapter at -Oz into a separate archive')
     parser.add_argument('--optimize-api', action='store_true', help='Also size-optimize generated TDLib API classes in a separate archive')
     parser.add_argument('--optimize-generated', action='store_true', help='Also size-optimize one generated MTProto API shard; source remains unchanged')
+    build_env.jobs_argument(parser)
     options = parser.parse_args()
     pins = json.loads((HERE / 'pins.json').read_text())
     strip = REPO / pins['tools']['strip']['path']
@@ -52,7 +56,7 @@ def main():
     command[command.index('-o') + 1] = str(unstripped)
     command += ['-Wl,--version-script,' + str(HERE / 'tdjson.exports'), '-Wl,--gc-sections']
     env = {'PATH': '/usr/bin:/bin', 'HOME': str(DATA / 'build-home'), 'LANG': 'C',
-           'ZIG_GLOBAL_CACHE_DIR': str(DATA / 'zig-cache')}
+           'ZIG_GLOBAL_CACHE_DIR': str(DATA / 'zig-cache')} | build_env.environment()
     started = time.monotonic()
     if options.optimize_json or options.optimize_api or options.optimize_generated:
         objects = destination / 'json-objects'
@@ -73,7 +77,7 @@ def main():
                 else:
                     clean.append('-Oz' if args[index] == '-O2' else args[index])
                     index += 1
-            result = subprocess.run(clean, cwd=build, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=180)
+            result = subprocess.run(clean, cwd=build, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=1800)
             if result.returncode:
                 raise RuntimeError(result.stdout.decode(errors='replace')[-4000:])
             return output
@@ -87,7 +91,7 @@ def main():
                 compile_commands = [line for line in compile_commands if line.endswith('/td/generate/auto/td/telegram/telegram_api_0.cpp')]
             if not compile_commands:
                 raise SystemExit('No adapter compile rules found: ' + target)
-            with concurrent.futures.ThreadPoolExecutor(max_workers=8) as executor:
+            with concurrent.futures.ThreadPoolExecutor(max_workers=options.jobs) as executor:
                 rebuilt = list(executor.map(compile_one, compile_commands))
             archive = destination / ('lib' + target + '.size.a')
             original = 'lib' + target + '.a'
@@ -95,7 +99,7 @@ def main():
             subprocess.run([str(DATA / 'wrappers/ar'), 'rcs', str(archive), *map(str, rebuilt)], check=True, timeout=60)
             command = [str(archive) if item == original else item for item in command]
     with (destination / 'link.log').open('w') as log:
-        result = subprocess.run(command, cwd=build, env=env, stdout=log, stderr=subprocess.STDOUT, timeout=180)
+        result = subprocess.run(command, cwd=build, env=env, stdout=log, stderr=subprocess.STDOUT, timeout=1800)
     if result.returncode:
         print((destination / 'link.log').read_text()[-4000:])
         raise SystemExit(result.returncode)

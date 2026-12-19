@@ -13,19 +13,33 @@ dependency sources (`pins.json`, `media-pins.json`), pinned build tools
 
 An x86-64 Linux host (Ubuntu 24.04 or WSL2 tested) with Python 3.12+, Bash, Perl,
 coreutils, `dpkg-deb` and binutils (`readelf`). Allow about 7 GB of disk, several GB
-of RAM and a few hours for the first build (eight parallel C++ jobs). Use a checkout
-path without whitespace. Scripts need no sudo and install nothing system-wide: all
+of RAM and about 20 minutes for a first build on a 20-thread laptop (eight parallel
+C++ jobs; `--jobs N` on the build scripts changes that). Use a checkout path without
+whitespace. Scripts need no sudo and install nothing system-wide: all
 downloads and outputs go under the ignored `helper/data/`, every download is checked
 against a pinned SHA-256, and the compiler (Zig), GNU make and ARM binutils are
 downloaded into `data/prerequisites/`.
 
-The target is ARMv7 hard-float (Cortex-A15), glibc 2.17 or newer. The binaries may
-contain absolute source paths and can differ between hosts, so they are not compared
-against fixed checksums; `stage.py` records what you built instead (below).
+The target is ARMv7 hard-float (Cortex-A15), glibc 2.17 or newer.
+
+## Same source, same binaries
+
+The build keeps the machine it runs on out of the binaries (`build_env.py`): source
+paths are written as `helper/...`, OpenSSL gets a fixed install folder and the pinned
+build time (`source_date_epoch` in `pins.json`), and git is stopped at this directory,
+because FFmpeg and OpenH264 would otherwise take this repository's commit for their
+own version.
+
+Two builds of the same source in different folders, one with eight jobs and one with
+four, gave byte-identical `telegram-helper` and `libtdjson.so` (Ubuntu 24.04 under
+WSL2). `stage.py` prints the SHA-256 of both and the release workflow shows them in
+its run summary, so a build of your own can be compared with a release.
 
 ## Build
 
 From this directory:
+
+`../tools/release-build.sh` runs these steps, the tests below and the packager in one go.
 
 ```sh
 python3 tools/setup.py                      # build tools

@@ -3,20 +3,27 @@
 
 Run fetch.py first. No system installation or firmware modification.
 """
+import argparse
 import json
 import hashlib
 from pathlib import Path
 import shlex
+import shutil
 import subprocess
 import sys
 import time
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import build_env  # noqa: E402
 REPO = HERE
 DATA = HERE / 'data'
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__.split('\n')[0])
+    build_env.jobs_argument(parser)
+    jobs = str(parser.parse_args().jobs)
     pins = json.loads((HERE / 'pins.json').read_text())
     for key in ['zig', 'make']:
         entry = pins['tools'][key]
@@ -42,7 +49,7 @@ def main():
         if target:
             body += 'link=true\nfor a in "$@"; do case "$a" in -c|-E|-S|--version|-dumpmachine) link=false;; esac; done\nextra=()\n'
             body += 'if "$link"; then extra+=(' + shlex.quote('-Wl,-T,' + str(layout)) + '); fi\n'
-            flags = ' -target arm-linux-gnueabihf.2.17 -mcpu=cortex_a15 "${extra[@]}"'
+            flags = ' -target arm-linux-gnueabihf.2.17 -mcpu=cortex_a15 ' + shlex.quote(build_env.path_flag()) + ' "${extra[@]}"'
         body += 'exec ' + shlex.quote(str(zig)) + ' ' + language + flags + ' "$@"\n'
         (wrappers / name).write_text(body)
         (wrappers / name).chmod(0o755)
@@ -50,14 +57,14 @@ def main():
         (DATA / name).mkdir(exist_ok=True)
     env = {'HOME': str(DATA / 'build-home'), 'PATH': ':'.join(map(str, [wrappers, tools,
            tools / 'gperf/usr/bin', cmake.parent, make.parent, Path('/usr/bin'), Path('/bin')])),
-           'LANG': 'C', 'LC_ALL': 'C', 'ZIG_GLOBAL_CACHE_DIR': str(DATA / 'zig-cache')}
+           'LANG': 'C', 'LC_ALL': 'C', 'ZIG_GLOBAL_CACHE_DIR': str(DATA / 'zig-cache')} | build_env.environment()
     steps = []
 
     def run(name, args, cwd=DATA, extra=None):
         print(name, flush=True)
         start = time.monotonic()
         with (DATA / 'logs' / (name + '.log')).open('w') as log:
-            result = subprocess.run(['timeout', '--kill-after=10s', '30m', *map(str, args)],
+            result = subprocess.run(['timeout', '--kill-after=10s', build_env.STEP_LIMIT, *map(str, args)],
                                     cwd=cwd, env=env | (extra or {}), stdout=log, stderr=subprocess.STDOUT)
         steps.append({'step': name, 'exit': result.returncode, 'seconds': round(time.monotonic() - start, 2)})
         (DATA / 'build-result.json').write_text(json.dumps(steps, indent=2) + '\n')
@@ -71,18 +78,27 @@ def main():
         '-DCMAKE_AR=' + str(wrappers / 'ar'), '-DCMAKE_RANLIB=' + str(wrappers / 'ranlib'),
         '-U', 'HAVE_CXX_FLAG_*', '-U', 'ATOMICS_FOUND',
         '-DCMAKE_BUILD_TYPE=Release', '-DTD_GENERATE_SOURCE_FILES=ON', '-DBUILD_TESTING=OFF'])
-    run('host-generate', [cmake, '--build', DATA / 'build-host', '--target', 'prepare_cross_compiling', '-j', '8'])
+    run('host-generate', [cmake, '--build', DATA / 'build-host', '--target', 'prepare_cross_compiling', '-j', jobs])
     prefix = DATA / 'prefix'
     openssl = next((DATA / 'deps').glob('openssl-*'))
+    # OpenSSL records its compiler command and install folders in the library: the compiler is
+    # named without its folder (the wrappers come first on PATH) and the install goes through a
+    # staging folder, so neither holds a path of this machine.
     run('openssl-configure', ['perl', openssl / 'Configure', 'linux-armv4', 'no-shared', 'no-tests',
-        'no-module', 'no-apps', 'no-docs', '--prefix=' + str(prefix), '--libdir=lib'], DATA / 'build-openssl',
-        {'CC': str(wrappers / 'arm-cc'), 'AR': str(wrappers / 'ar'), 'RANLIB': str(wrappers / 'ranlib')})
-    run('openssl-build', [make, '-j8', 'build_libs'], DATA / 'build-openssl')
-    run('openssl-install', [make, 'install_dev'], DATA / 'build-openssl')
+        'no-module', 'no-apps', 'no-docs', '--prefix=' + build_env.OPENSSL_PREFIX, '--libdir=lib'], DATA / 'build-openssl',
+        {'CC': 'arm-cc', 'AR': str(wrappers / 'ar'), 'RANLIB': str(wrappers / 'ranlib')})
+    run('openssl-build', [make, '-j' + jobs, 'build_libs'], DATA / 'build-openssl')
+    staged = DATA / 'openssl-install'
+    run('openssl-install', [make, 'install_dev', 'DESTDIR=' + str(staged)], DATA / 'build-openssl')
+    installed = staged / build_env.OPENSSL_PREFIX.lstrip('/')
+    shutil.copytree(installed / 'include/openssl', prefix / 'include/openssl', dirs_exist_ok=True)
+    (prefix / 'lib').mkdir(exist_ok=True)
+    for library in ['libssl.a', 'libcrypto.a']:
+        shutil.copy2(installed / 'lib' / library, prefix / 'lib' / library)
     zlib = next((DATA / 'deps').glob('zlib-*'))
     run('zlib-configure', [zlib / 'configure', '--static', '--prefix=' + str(prefix)], DATA / 'build-zlib',
         {'CC': str(wrappers / 'arm-cc'), 'AR': str(wrappers / 'ar'), 'RANLIB': str(wrappers / 'ranlib')})
-    run('zlib-build', [make, '-j8'], DATA / 'build-zlib')
+    run('zlib-build', [make, '-j' + jobs], DATA / 'build-zlib')
     run('zlib-install', [make, 'install'], DATA / 'build-zlib')
     toolchain = DATA / 'arm.cmake'
     toolchain.write_text('\n'.join([
@@ -98,7 +114,7 @@ def main():
         '-DCMAKE_C_FLAGS_RELEASE=-O2 -DNDEBUG', '-DCMAKE_CXX_FLAGS_RELEASE=-O2 -DNDEBUG',
         '-DCMAKE_PREFIX_PATH=' + str(prefix), '-DOPENSSL_ROOT_DIR=' + str(prefix),
         '-DOPENSSL_USE_STATIC_LIBS=ON', '-DBUILD_TESTING=OFF', '-DTD_ENABLE_LTO=OFF'])
-    run('arm-build', [cmake, '--build', DATA / 'build-arm', '--target', 'tdjson', '-j', '8'])
+    run('arm-build', [cmake, '--build', DATA / 'build-arm', '--target', 'tdjson', '-j', jobs])
     run('stage-runtime', [sys.executable, HERE / 'stage-runtime.py'])
 
 
