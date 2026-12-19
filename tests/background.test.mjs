@@ -101,6 +101,29 @@ test('session: a call that rang with no screen is remembered once; an answered o
     } finally { w.done(); }
 });
 
+test("background: its lines and the helper's go to Jibo's log when there is one, else to BEam's", () => {
+    for (const robot of [true, false]) {
+        const w = world({background: true, account: true}), jiboLines = [], beamLines = [];
+        const sink = lines => ({info: line => lines.push(line), warn: line => lines.push(line), error: line => lines.push(line)});
+        const jiboLog = sink(jiboLines), Module = require('module'), original = Module._load;
+        w.api.log = sink(beamLines);
+        try {
+            const background = loadBackground(w);
+            // On a robot `require('jibo')` gives Jibo's module; off it the module does not exist.
+            if (robot) Module._load = function (request, ...rest) {
+                if (request === 'jibo') return {log: {createChild: name => { assert.equal(name, 'TeleJibo.Service'); return jiboLog; }}};
+                return original.call(this, request, ...rest);
+            };
+            try { background.start(w.api); } finally { Module._load = original; }
+            const [mine, other] = robot ? [jiboLines, beamLines] : [beamLines, jiboLines];
+            assert.ok(mine.some(line => /background calls are on/.test(line)), 'the start is logged');
+            assert.equal(w.supervisors[0].options.log, robot ? jiboLog : w.api.log, 'the helper logs to the same place');
+            assert.equal(other.length, 0);
+            background.stop();
+        } finally { w.done(); }
+    }
+});
+
 test('background: does nothing when the setting is off or nobody has signed in', () => {
     for (const options of [{background: false, account: true}, {background: true, account: false}]) {
         const w = world(options);

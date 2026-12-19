@@ -15,15 +15,25 @@ var SIGN_IN = ['qr', 'password'];       // states that need the person at the sc
 var REVIVE = [5000, 30000, 120000, 600000];   // ms before starting a helper that stopped by itself again
 var running = null;
 
+// Jibo's own logger reaches the robot's system log; the one BEam hands a background script
+// only reaches the console.
+function robotLog(api) {
+    try {
+        var jiboLog = require('jibo').log;
+        if (jiboLog && typeof jiboLog.createChild === 'function') return jiboLog.createChild('TeleJibo.Service');
+    } catch (_) {}
+    return api.log;
+}
+
 exports.start = function (api) {
     if (running) exports.stop();
-    var log = createLog(api.log, 'background'), session = sessions.get(), ring = null, mine = null;
+    var output = robotLog(api), log = createLog(output, 'background'), session = sessions.get(), ring = null, mine = null;
     // wanted: false while signed out or waiting for sign-in; revive: the restart pending.
     var wanted = true, revive = null, revived = 0;
     function quiet() { if (ring !== null) { clearInterval(ring); ring = null; } }
     function connect() {
         log.info('background calls are on: keeping Telegram connected');
-        session.start({appRoot: api.rootPath, Supervisor: Supervisor, log: api.log});
+        session.start({appRoot: api.rootPath, Supervisor: Supervisor, log: output});
     }
     // The helper stopped while background calls should ring: start it again, less often each time.
     function keep() {
