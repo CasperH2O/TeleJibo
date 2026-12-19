@@ -43,18 +43,20 @@
     {
       "name": "opus",
       "repository": "xiph/opus",
-      "commit": "a5d6c1b6f4e582df97390f9ac5c6e7c51cbffffe",
-      "url": "https://codeload.github.com/xiph/opus/tar.gz/a5d6c1b6f4e582df97390f9ac5c6e7c51cbffffe",
+      "tag": "v1.6.1",
+      "commit": "22244de5a79bd1d6d623c32e72bf1954b56235be",
+      "url": "https://codeload.github.com/xiph/opus/tar.gz/22244de5a79bd1d6d623c32e72bf1954b56235be",
       "archive": "opus-media.tar.gz",
-      "sha256": "01c27ce3cb8c6919f846ac62f22ea5b8d20224a711ad2453807f874facde5bd0"
+      "sha256": "3267aa969b2b26542417f57819a5bc25d5079355300307dd2dddc7c704aed418"
     },
     {
       "name": "vpx",
       "repository": "webmproject/libvpx",
-      "commit": "82615ff0733cd4063838c352bc2e2ab225f37ade",
-      "url": "https://codeload.github.com/webmproject/libvpx/tar.gz/82615ff0733cd4063838c352bc2e2ab225f37ade",
+      "tag": "v1.17.0",
+      "commit": "6df3ec34557879fff673706f4a1d9fbd0f3a6f0e",
+      "url": "https://codeload.github.com/webmproject/libvpx/tar.gz/6df3ec34557879fff673706f4a1d9fbd0f3a6f0e",
       "archive": "vpx-media.tar.gz",
-      "sha256": "0f7644896f57ca4c4ae93109a1c9fea1963933a62fa9e074b3d9304eeb66f5f1"
+      "sha256": "073bd6202e4c55c8cb759abbb123aecd4cc8d99f52ba27af790178cfb1108423"
     },
     {
       "name": "openh264",
@@ -75,10 +77,11 @@
     {
       "name": "ffmpeg",
       "repository": "FFmpeg/FFmpeg",
-      "commit": "9d106a4c5a139fac2a62c349817017191217a9d8",
-      "url": "https://codeload.github.com/FFmpeg/FFmpeg/tar.gz/9d106a4c5a139fac2a62c349817017191217a9d8",
+      "tag": "n9.1",
+      "commit": "74e4393595cf2b5857f0da925c4e0dd74ea306e5",
+      "url": "https://codeload.github.com/FFmpeg/FFmpeg/tar.gz/74e4393595cf2b5857f0da925c4e0dd74ea306e5",
       "archive": "ffmpeg-media.tar.gz",
-      "sha256": "e705bbd3131fd6a0431344712794185b1f8507253b2249ba6f09aea525bb82f0"
+      "sha256": "4ae3618b0d38a14bb8f86a6b90de63c4b6b55d4de8e812a4900d07d2188b54de"
     },
     {
       "name": "libyuv",
