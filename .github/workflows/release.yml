@@ -1,4 +1,4 @@
-# Builds TeleJibo.zip from this repository alone, on a clean machine: the unit tests, the
+# Builds TeleJibo-<version>.zip from this repository alone, on a clean machine: the unit tests, the
 # Telegram helper from its pinned sources, the package (tools/release-build.sh). Every run
 # attests the ZIP and the two helper binaries and keeps the ZIP as a run artifact; a pushed
 # version tag also puts the ZIP on a draft release. A run started by hand never makes a
@@ -74,6 +74,13 @@ jobs:
             tools/release-build.sh --jobs "$(nproc)"
           fi
 
+      # The release asset carries the version in its name.
+      - name: Name the ZIP after its version
+        run: |
+          version="$(python3 -c "import json; print(json.load(open('manifest.json'))['version'])")"
+          cp dist/TeleJibo.zip "dist/TeleJibo-$version.zip"
+          echo "ZIP=dist/TeleJibo-$version.zip" >> "$GITHUB_ENV"
+
       # The programs are ARMv7: run them under qemu with Ubuntu's ARM C library. The helper
       # without arguments must load its library and answer with its usage code.
       - name: Run the helper's ARM programs
@@ -91,19 +98,19 @@ jobs:
           {
             echo '### TeleJibo build'
             echo '```'
-            sha256sum helper/data/payload/bin/* dist/TeleJibo.zip
+            sha256sum helper/data/payload/bin/* "$ZIP"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8  # v4.2.2
         with:
           subject-path: |
-            dist/TeleJibo.zip
+            ${{ env.ZIP }}
             helper/data/payload/bin/*
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
-          path: dist/TeleJibo.zip
+          path: ${{ env.ZIP }}
           archive: false
           if-no-files-found: error
 
@@ -113,13 +120,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          sum="$(sha256sum dist/TeleJibo.zip | cut -d' ' -f1)"
+          sum="$(sha256sum "$ZIP" | cut -d' ' -f1)"
           {
             echo "Built by the [release workflow]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID) from this tag."
             echo
-            echo "SHA-256 of TeleJibo.zip: \`$sum\`"
+            echo "SHA-256 of ${ZIP#dist/}: \`$sum\`"
             echo
-            echo "Check where it was built: \`gh attestation verify TeleJibo.zip --repo $GITHUB_REPOSITORY\`"
+            echo "Check where it was built: \`gh attestation verify ${ZIP#dist/} --repo $GITHUB_REPOSITORY\`"
           } > "$RUNNER_TEMP/notes.md"
-          gh release create "$GITHUB_REF_NAME" dist/TeleJibo.zip --repo "$GITHUB_REPOSITORY" --draft --verify-tag \
+          gh release create "$GITHUB_REF_NAME" "$ZIP" --repo "$GITHUB_REPOSITORY" --draft --verify-tag \
             --title "TeleJibo ${GITHUB_REF_NAME#v}" --notes-file "$RUNNER_TEMP/notes.md"

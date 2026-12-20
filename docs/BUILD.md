@@ -85,7 +85,7 @@ and signs a build attestation for the ZIP and the two helper binaries.
    `supported` if TeleJibo needs a newer BEam.
 2. Push the commit, then tag it `v<version>` and push the tag. The workflow
    refuses a tag that differs from the version in `manifest.json`.
-3. When the run is done there is a draft release with `TeleJibo.zip` attached and
+3. When the run is done there is a draft release with `TeleJibo-<version>.zip` attached and
    its SHA-256 in the text. Install that ZIP on a robot and test it.
 4. Publish the draft (not as a prerelease). The Store prefers the attached ZIP;
    the tag's source ZIP has no helper, so it cannot work.
@@ -101,5 +101,5 @@ Anyone can check that a downloaded ZIP came from that workflow and which commit
 it was built from:
 
 ```sh
-gh attestation verify TeleJibo.zip --repo CasperH2O/TeleJibo
+gh attestation verify TeleJibo-<version>.zip --repo CasperH2O/TeleJibo
 ```
